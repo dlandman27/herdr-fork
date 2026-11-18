@@ -68,17 +68,18 @@ thread_local! {
 
 /// A divider's hover line: it watches the pointer anywhere in the window and fades in as it comes
 /// within `reach`, drawn after the panes beside it (deferred) so neither side covers it.
-fn divider_glow(key: String, hover: crate::layout::LineHover, row: bool, top: f32, dragging: bool) -> AnyElement {
+fn divider_glow<V: 'static>(key: String, hover: crate::layout::LineHover, row: bool, top: f32, dragging: bool, view: WeakEntity<V>) -> AnyElement {
     use crate::layout::LineStyle;
     let zoom = settings::zoom();
-    let near = if dragging { 1.0 } else { DIVIDER_NEAR.with(|m| m.borrow().get(&key).copied().unwrap_or(0.0)) };
     let color = c(&hover.color);
     let glow = canvas(
         |_, _, _| (),
         move |bounds, _, window, _cx| {
             let reach = hover.reach.max(1.0) * zoom;
+            let key = key.clone();
             let watch = key.clone();
-            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, _| {
+            let view = view.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble { return; }
                 let (along, across, lo, hi) = if row {
                     (f32::from(e.position.y), f32::from(e.position.x), f32::from(bounds.top()), f32::from(bounds.bottom()))
@@ -92,8 +93,11 @@ fn divider_glow(key: String, hover: crate::layout::LineHover, row: bool, top: f3
                     let old = m.get(&watch).copied().unwrap_or(0.0);
                     if old != v { m.insert(watch.clone(), v); true } else { false }
                 });
-                if changed { window.refresh(); }
+                // The window's view caches its frame: ask it to draw again, not just to repaint.
+                if changed { let _ = view.update(cx, |_, cx| cx.notify()); window.refresh(); }
             });
+            // Read at paint time, so a frame drawn after the pointer moved shows the new nearness.
+            let near = if dragging { 1.0 } else { DIVIDER_NEAR.with(|m| m.borrow().get(&key).copied().unwrap_or(0.0)) };
             if near <= 0.0 { return; }
             let paint = Hsla { a: color.a * near, ..color };
             let w = hover.width.max(0.5) * zoom;
@@ -4597,7 +4601,7 @@ impl AppWindow {
         {
             let top = traffic_light_divider_inset(n, axis, index, cfg!(target_os = "macos"), zoom) * zoom;
             let dragging = self.drag.as_ref().is_some_and(|d| d.container == n.id && d.index == index);
-            sep = sep.child(divider_glow(format!("{}/{index}", n.id), hover, row, top, dragging));
+            sep = sep.child(divider_glow(format!("{}/{index}", n.id), hover, row, top, dragging, cx.entity().downgrade()));
         }
         if n.resizable() {
             let container = n.id.clone();

@@ -59,3 +59,36 @@ fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
         });
     }
 }
+
+#[test]
+fn divider_hover_follows_the_pointer() {
+    in_own_process("divider_hover_probe");
+}
+
+#[gpui::test]
+fn divider_hover_probe(cx: &mut gpui::TestAppContext) {
+    use gpui::{point, px, size};
+    use serde_json::json;
+    if !running_alone("divider_hover_probe") { return; }
+    let layout = json!({"id": "root", "type": "row",
+        "divider": {"width": 1, "color": "border", "hover": {"style": "wave", "reach": 48}},
+        "children": [
+            {"id": "a", "type": "block", "size": {"px": 300}, "content": {"mod": "hover-probe"}},
+            {"id": "b", "type": "block", "content": {"mod": "hover-probe"}}
+        ]});
+    let (_view, cx) = open_window(cx, "hover-probe", "export default () => null;", layout);
+    cx.simulate_resize(size(px(900.0), px(600.0)));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let near = || super::DIVIDER_NEAR.with(|m| m.borrow().get("root/0").copied().unwrap_or(-1.0));
+    cx.simulate_mouse_move(point(px(700.0), px(300.0)), None, gpui::Modifiers::default());
+    let far = near();
+    cx.simulate_mouse_move(point(px(301.0), px(300.0)), None, gpui::Modifiers::default());
+    let close = near();
+    cx.simulate_mouse_move(point(px(330.0), px(300.0)), None, gpui::Modifiers::default());
+    let mid = near();
+    eprintln!("divider near: far={far} close={close} mid={mid}");
+    assert!(far <= 0.0, "far away it stays hidden: {far}");
+    assert!(close >= 0.9, "on the divider it shows: {close}");
+    assert!(mid > 0.0 && mid < close, "30px away it's partly shown: {mid}");
+}
+
