@@ -1633,9 +1633,30 @@ impl Element for Scrollbar {
                             border_style: BorderStyle::default(),
                         });
 
-                        cx.paint_quad(
-                            fill(painted_thumb_bounds, painted_thumb_bg).corner_radii(radius),
-                        );
+                        // The thumb is a wavy line along its length (Herdr's squiggle), not a bar.
+                        let _ = radius;
+                        let b = painted_thumb_bounds;
+                        let (long, short) = if is_vertical { (b.size.height, b.size.width) } else { (b.size.width, b.size.height) };
+                        let stroke = (f32::from(short) * 0.45).clamp(1.5, 3.0);
+                        let amp = ((f32::from(short) - stroke) / 2.0).clamp(1.0, 3.0);
+                        let period = 10.0_f32;
+                        let mid = if is_vertical { f32::from(b.center().x) } else { f32::from(b.center().y) };
+                        let start = if is_vertical { f32::from(b.top()) } else { f32::from(b.left()) };
+                        let end = start + f32::from(long);
+                        let at = |along: f32, off: f32| if is_vertical { point(px(mid + off), px(along)) } else { point(px(along), px(mid + off)) };
+                        let mut path = gpui::PathBuilder::stroke(px(stroke));
+                        let (mut along, mut side) = (start + stroke / 2.0, 1.0_f32);
+                        path.move_to(at(along, 0.0));
+                        while along + period / 2.0 <= end - stroke / 2.0 {
+                            path.curve_to(at(along + period / 2.0, 0.0), at(along + period / 4.0, amp * side));
+                            along += period / 2.0;
+                            side = -side;
+                        }
+                        if let Ok(path) = path.build() {
+                            cx.paint_path(path, painted_thumb_bg);
+                        } else {
+                            cx.paint_quad(fill(painted_thumb_bounds, painted_thumb_bg).corner_radii(radius));
+                        }
                     });
 
                     window.on_mouse_event({
