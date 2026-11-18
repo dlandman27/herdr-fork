@@ -402,6 +402,9 @@ pub struct Node {
     /// Let go under `close_below` and the node hides (and comes back at its largest stop).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snap: Option<Snap>,
+    /// Shown or hidden (layout.show/hide/toggle), it slides open or shut instead of appearing at once.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub slide: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     /// A name for people: tab captions use it.
@@ -479,6 +482,7 @@ impl Node {
             min: None,
             max: None,
             snap: None,
+            slide: false,
             hidden: false,
             title: None,
             background: None,

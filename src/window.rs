@@ -433,6 +433,8 @@ struct SnapAnim {
     to: f32,
     start: std::time::Instant,
     close: bool,
+    /// The size to keep once it's hidden (a sliding node comes back at the width it had).
+    restore: Option<f32>,
 }
 
 const SNAP_MS: f32 = 180.0;
@@ -3533,12 +3535,18 @@ impl AppWindow {
                 // A snapping node slides: shut it eases down to its min and hides; open it shows at its min
                 // and eases out to its largest stop.
                 let slide = n.snap.as_ref().and_then(|s| s.largest()).filter(|_| hide != n.hidden);
+                let width = match n.size { Some(Span::Px { px }) => Some(px), _ => None };
                 if let Some(big) = slide {
                     let min = n.min.unwrap_or(24.0);
                     let from = match n.size { Some(Span::Px { px }) if !n.hidden => px, _ => min };
                     if !hide { n.hidden = false; n.size = Some(Span::Px { px: min }); }
                     let (from, to) = if hide { (from, min) } else { (min, big) };
-                    self.snap_anim = Some(SnapAnim { id: id.to_owned(), from, to, start: std::time::Instant::now(), close: hide });
+                    self.snap_anim = Some(SnapAnim { id: id.to_owned(), from, to, start: std::time::Instant::now(), close: hide, restore: None });
+                } else if n.slide && hide != n.hidden && let Some(w) = width {
+                    // A sliding node: from nothing to its width, or from its width to nothing (and kept).
+                    if !hide { n.hidden = false; n.size = Some(Span::Px { px: 0.0 }); }
+                    let (from, to) = if hide { (w, 0.0) } else { (0.0, w) };
+                    self.snap_anim = Some(SnapAnim { id: id.to_owned(), from, to, start: std::time::Instant::now(), close: hide, restore: Some(w) });
                 } else {
                     n.hidden = hide;
                 }
@@ -4674,7 +4682,7 @@ impl AppWindow {
         };
         let to = if close { n.min.unwrap_or(24.0) } else { to };
         if (to - from).abs() < 0.5 && !close { return; }
-        self.snap_anim = Some(SnapAnim { id, from, to, start: std::time::Instant::now(), close });
+        self.snap_anim = Some(SnapAnim { id, from, to, start: std::time::Instant::now(), close, restore: None });
     }
 
     /// One frame of a snap ease (ease-out); at the end it lands, and a closing node hides.
@@ -4682,11 +4690,11 @@ impl AppWindow {
         let Some(a) = self.snap_anim.as_ref() else { return false };
         let t = (a.start.elapsed().as_secs_f32() * 1000.0 / SNAP_MS).min(1.0);
         let k = 1.0 - (1.0 - t).powi(3);
-        let (id, px, done, close) = (a.id.clone(), a.from + (a.to - a.from) * k, t >= 1.0, a.close);
+        let (id, px, done, close, restore) = (a.id.clone(), a.from + (a.to - a.from) * k, t >= 1.0, a.close, a.restore);
         if let Some(n) = self.find_node_mut(&id) {
             n.size = Some(Span::Px { px: px.round() });
             if done && close {
-                if let Some(big) = n.snap.as_ref().and_then(|s| s.largest()) { n.size = Some(Span::Px { px: big }); }
+                if let Some(keep) = restore.or_else(|| n.snap.as_ref().and_then(|s| s.largest())) { n.size = Some(Span::Px { px: keep }); }
                 n.hidden = true;
             }
         }
