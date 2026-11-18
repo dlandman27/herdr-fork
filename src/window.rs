@@ -427,6 +427,16 @@ struct Overlay {
     frame: bool,
 }
 
+struct SnapAnim {
+    id: String,
+    from: f32,
+    to: f32,
+    start: std::time::Instant,
+    close: bool,
+}
+
+const SNAP_MS: f32 = 180.0;
+
 struct Drag {
     container: String,
     index: usize,
@@ -484,6 +494,8 @@ pub struct AppWindow {
     bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     hidden_fit: pane_size::HiddenFit,
     drag: Option<Drag>,
+    /// A snapping node easing to where a drag left it (see `close_snapped`).
+    snap_anim: Option<SnapAnim>,
     written_layout: String,
     /// The shown layout as its file has it; `chrome` is this plus the clicks
     /// (layout_sync.rs).
@@ -606,6 +618,7 @@ impl AppWindow {
             bounds: Default::default(),
             hidden_fit: Default::default(),
             drag: None,
+            snap_anim: None,
             written_layout: String::new(),
             file_chrome: default_layout("main"),
             written_state: String::new(),
@@ -4627,13 +4640,33 @@ impl AppWindow {
         sep.into_any_element()
     }
 
-    /// A drag let go under a snapping node's `close_below`: hide it, to come back at its largest stop.
+    /// A drag let go on a snapping node: ease it to the nearest stop, or shut under `close_below`
+    /// (then it hides, to come back at its largest stop). Never left in between.
     fn close_snapped(&mut self, d: Drag) {
         let Some(id) = d.close else { return };
+        let Some(n) = self.find_node_mut(&id) else { return };
+        let (Some(snap), Some(Span::Px { px: from })) = (n.snap.clone(), n.size) else { return };
+        let (to, close) = snap.place(from);
+        let to = if close { n.min.unwrap_or(24.0) } else { to };
+        if (to - from).abs() < 0.5 && !close { return; }
+        self.snap_anim = Some(SnapAnim { id, from, to, start: std::time::Instant::now(), close });
+    }
+
+    /// One frame of a snap ease (ease-out); at the end it lands, and a closing node hides.
+    fn tick_snap(&mut self, window: &mut Window) -> bool {
+        let Some(a) = self.snap_anim.as_ref() else { return false };
+        let t = (a.start.elapsed().as_secs_f32() * 1000.0 / SNAP_MS).min(1.0);
+        let k = 1.0 - (1.0 - t).powi(3);
+        let (id, px, done, close) = (a.id.clone(), a.from + (a.to - a.from) * k, t >= 1.0, a.close);
         if let Some(n) = self.find_node_mut(&id) {
-            if let Some(px) = n.snap.as_ref().and_then(|s| s.largest()) { n.size = Some(Span::Px { px }); }
-            n.hidden = true;
+            n.size = Some(Span::Px { px: px.round() });
+            if done && close {
+                if let Some(big) = n.snap.as_ref().and_then(|s| s.largest()) { n.size = Some(Span::Px { px: big }); }
+                n.hidden = true;
+            }
         }
+        if done { self.snap_anim = None; } else { window.request_animation_frame(); }
+        done
     }
 
     fn drag_to(&mut self, pos: Point<Pixels>) {
@@ -4667,19 +4700,10 @@ impl AppWindow {
         if let Some(max) = a.max {
             new_a = new_a.min(max);
         }
-        let mut new_a = new_a.min(total - 24.0);
-        // A node with snap stops jumps between them, never resting in between.
-        let mut closing = None;
-        if let Some(s) = &a.snap {
-            let (v, close) = s.place(new_a);
-            new_a = v.min(total - 24.0);
-            if close { closing = Some(a.id.clone()); }
-        } else if let Some(s) = &b.snap {
-            let (v, close) = s.place(total - new_a);
-            new_a = (total - v).max(24.0);
-            if close { closing = Some(b.id.clone()); }
-        }
-        if let Some(d) = self.drag.as_mut() { d.close = closing; }
+        let new_a = new_a.min(total - 24.0);
+        // A node with snap stops is dragged freely; letting go eases it to a stop (close_snapped).
+        let snapping = if a.snap.is_some() { Some(a.id.clone()) } else if b.snap.is_some() { Some(b.id.clone()) } else { None };
+        if let Some(d) = self.drag.as_mut() { d.close = snapping; }
         let (a_id, b_id) = (a.id.clone(), b.id.clone());
         let (sa, sb) = (a.size, b.size);
         let Some(parent) = self.find_node_mut(&container) else { return };
@@ -5257,6 +5281,7 @@ fn shadow(el: Div, s: Option<&str>) -> Div {
 
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.tick_snap(window) { self.save(); self.publish(cx); }
         crate::bench::count(&crate::bench::WINDOW);
         let _timed = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::bench::frame_start();
