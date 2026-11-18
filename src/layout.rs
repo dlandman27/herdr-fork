@@ -94,6 +94,30 @@ pub struct Line {
     pub hover: Option<LineHover>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Snap {
+    pub stops: Vec<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_below: Option<f32>,
+}
+
+impl Snap {
+    /// Where a dragged size `v` lands, and whether letting go there closes the node.
+    pub fn place(&self, v: f32) -> (f32, bool) {
+        let mut stops = self.stops.clone();
+        stops.sort_by(|a, b| a.total_cmp(b));
+        let (Some(&first), Some(&last)) = (stops.first(), stops.last()) else { return (v, false) };
+        if self.close_below.is_some_and(|c| v < c) { return (first, true); }
+        if v >= last { return (v, false); }
+        let near = stops.iter().copied().min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(first);
+        (near, false)
+    }
+
+    pub fn largest(&self) -> Option<f32> {
+        self.stops.iter().copied().reduce(f32::max)
+    }
+}
+
 /// How a divider shows the pointer coming near: `reach` px away it starts to show, and it is fully
 /// shown on the divider (and while it's dragged).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -374,6 +398,10 @@ pub struct Node {
     pub min: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f32>,
+    /// Sizes a drag snaps to (px): between two stops it jumps to the nearer; past the last it's free.
+    /// Let go under `close_below` and the node hides (and comes back at its largest stop).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap: Option<Snap>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     /// A name for people: tab captions use it.
@@ -450,6 +478,7 @@ impl Node {
             size: None,
             min: None,
             max: None,
+            snap: None,
             hidden: false,
             title: None,
             background: None,
@@ -813,6 +842,17 @@ mod tests {
 
     fn term(id: &str) -> Node {
         Node::block(id, Content::Terminal { terminal: format!("t-{id}") })
+    }
+
+    #[test]
+    fn snap_jumps_between_stops_and_closes_below() {
+        let s = Snap { stops: vec![268.0, 76.0], close_below: Some(50.0) };
+        assert_eq!(s.place(40.0), (76.0, true));
+        assert_eq!(s.place(60.0), (76.0, false));
+        assert_eq!(s.place(150.0), (76.0, false));
+        assert_eq!(s.place(200.0), (268.0, false));
+        assert_eq!(s.place(400.0), (400.0, false));
+        assert_eq!(s.largest(), Some(268.0));
     }
 
     #[test]

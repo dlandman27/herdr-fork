@@ -431,6 +431,8 @@ struct Drag {
     container: String,
     index: usize,
     axis: Axis,
+    /// A node with `snap` dragged under its `close_below`: hidden when the drag ends.
+    close: Option<String>,
 }
 
 #[derive(Default)]
@@ -4616,13 +4618,22 @@ impl AppWindow {
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             if let Some(space) = this.model.space_of(&container)
                                 && this.require_document(space.machine.as_deref()).is_err() { return; }
-                            this.drag = Some(Drag { container: container.clone(), index, axis });
+                            this.drag = Some(Drag { container: container.clone(), index, axis, close: None });
                             cx.stop_propagation();
                         }),
                     ),
             );
         }
         sep.into_any_element()
+    }
+
+    /// A drag let go under a snapping node's `close_below`: hide it, to come back at its largest stop.
+    fn close_snapped(&mut self, d: Drag) {
+        let Some(id) = d.close else { return };
+        if let Some(n) = self.find_node_mut(&id) {
+            if let Some(px) = n.snap.as_ref().and_then(|s| s.largest()) { n.size = Some(Span::Px { px }); }
+            n.hidden = true;
+        }
     }
 
     fn drag_to(&mut self, pos: Point<Pixels>) {
@@ -4656,7 +4667,19 @@ impl AppWindow {
         if let Some(max) = a.max {
             new_a = new_a.min(max);
         }
-        let new_a = new_a.min(total - 24.0);
+        let mut new_a = new_a.min(total - 24.0);
+        // A node with snap stops jumps between them, never resting in between.
+        let mut closing = None;
+        if let Some(s) = &a.snap {
+            let (v, close) = s.place(new_a);
+            new_a = v.min(total - 24.0);
+            if close { closing = Some(a.id.clone()); }
+        } else if let Some(s) = &b.snap {
+            let (v, close) = s.place(total - new_a);
+            new_a = (total - v).max(24.0);
+            if close { closing = Some(b.id.clone()); }
+        }
+        if let Some(d) = self.drag.as_mut() { d.close = closing; }
         let (a_id, b_id) = (a.id.clone(), b.id.clone());
         let (sa, sb) = (a.size, b.size);
         let Some(parent) = self.find_node_mut(&container) else { return };
@@ -5340,7 +5363,7 @@ impl Render for AppWindow {
                     return;
                 }
                 if ev.pressed_button != Some(MouseButton::Left) {
-                    this.drag = None;
+                    if let Some(d) = this.drag.take() { this.close_snapped(d); }
                     this.save();
                     this.publish(cx);
                     return;
@@ -5350,7 +5373,8 @@ impl Render for AppWindow {
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
                 this.drag_from = None;
-                if this.drag.take().is_some() {
+                if let Some(d) = this.drag.take() {
+                    this.close_snapped(d);
                     this.save();
                     // Mods see the new sizes (the sidebar picks its rail by width).
                     this.publish(cx);
