@@ -4721,7 +4721,14 @@ impl AppWindow {
         let new_a = new_a.min(total - 24.0);
         // A node with snap stops is dragged freely; letting go eases it to a stop (close_snapped).
         let snapping = if a.snap.is_some() { Some(a.id.clone()) } else if b.snap.is_some() { Some(b.id.clone()) } else { None };
-        if let Some(d) = self.drag.as_mut() { d.close = snapping; }
+        if let Some(d) = self.drag.as_mut() { d.close = snapping.clone(); }
+        // Pulled under its close_below, it doesn't wait for the release: the drag ends and it slides shut.
+        let size_of = |n: &Node, v: f32| if n.snap.is_some() { Some(v) } else { None };
+        let pulled = size_of(a, new_a).or_else(|| size_of(b, total - new_a));
+        let shut = match (a.snap.as_ref().or(b.snap.as_ref()), pulled) {
+            (Some(s), Some(v)) => s.close_below.is_some_and(|c| v < c),
+            _ => false,
+        };
         let (a_id, b_id) = (a.id.clone(), b.id.clone());
         let (sa, sb) = (a.size, b.size);
         let Some(parent) = self.find_node_mut(&container) else { return };
@@ -4741,6 +4748,9 @@ impl AppWindow {
                 set(children, &a_id, Span::Weight { weight: sum * new_a / total });
                 set(children, &b_id, Span::Weight { weight: sum * (total - new_a) / total });
             }
+        }
+        if shut && let Some(d) = self.drag.take() {
+            self.close_snapped(Drag { moved: true, ..d });
         }
     }
 
