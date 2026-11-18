@@ -98,6 +98,8 @@ fn divider_glow<V: 'static>(key: String, hover: crate::layout::LineHover, row: b
             });
             // Read at paint time, so a frame drawn after the pointer moved shows the new nearness.
             let near = if dragging { 1.0 } else { DIVIDER_NEAR.with(|m| m.borrow().get(&key).copied().unwrap_or(0.0)) };
+            // A mod's drag is moving something between panes: the resize lines would only be in the way.
+            let near = if crate::mods::shared("herdr.dragGhost").is_some_and(|v| !v.is_null()) { 0.0 } else { near };
             if near <= 0.0 { return; }
             let paint = Hsla { a: color.a * near, ..color };
             let w = hover.width.max(0.5) * zoom;
@@ -133,6 +135,22 @@ fn divider_glow<V: 'static>(key: String, hover: crate::layout::LineHover, row: b
     )
     .size_full();
     div().absolute().inset_0().child(deferred(glow).with_priority(1)).into_any_element()
+}
+
+/// A mod's drag in progress (shared "herdr.dragGhost": { label, color? }): a card that follows the pointer
+/// over the whole window, since a mod can only draw inside its own block.
+fn drag_ghost(at: Point<Pixels>) -> Option<AnyElement> {
+    let v = crate::mods::shared("herdr.dragGhost").filter(|v| !v.is_null())?;
+    let label = v.get("label").and_then(Value::as_str).unwrap_or("Moving").to_owned();
+    let tint = v.get("color").and_then(Value::as_str).map(c).unwrap_or_else(|| c("foreground"));
+    let zoom = settings::zoom();
+    Some(deferred(
+        div().absolute().left(at.x + px(14.0 * zoom)).top(at.y + px(10.0 * zoom))
+            .px(px(12.0 * zoom)).py(px(7.0 * zoom)).rounded(px(10.0 * zoom))
+            .bg(c("surface")).border_1().border_color(tint).shadow_lg().opacity(0.95)
+            .text_size(px(13.0 * zoom)).text_color(c("foreground"))
+            .child(label),
+    ).with_priority(3).into_any_element())
 }
 
 fn separator_line(row: bool, width: f32, color: Hsla, top: f32) -> Div {
@@ -5432,6 +5450,10 @@ impl Render for AppWindow {
             }))
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| this.pointer = ev.position))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                if crate::mods::shared("herdr.dragGhost").is_some_and(|v| !v.is_null()) {
+                    this.pointer = ev.position;
+                    cx.notify();
+                }
                 this.drag_window(ev, window);
                 if this.drag.is_none() {
                     return;
@@ -5460,6 +5482,7 @@ impl Render for AppWindow {
             .children(tracker)
             .children(win_tracker)
             .child(pane_drag)
+            .children(drag_ghost(self.pointer))
             .child(crate::bench::frame_end())
     }
 }
