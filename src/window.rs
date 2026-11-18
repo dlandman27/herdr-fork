@@ -3525,11 +3525,23 @@ impl AppWindow {
             "layout.toggle" | "layout.show" | "layout.hide" => {
                 let id = Self::arg(a, "id").unwrap_or_default();
                 let Some(n) = self.chrome.find_mut(id) else { return self.fail(format!("no node {id:?} in the shown layout")) };
-                n.hidden = match name {
+                let hide = match name {
                     "layout.toggle" => !n.hidden,
                     "layout.show" => false,
                     _ => true,
                 };
+                // A snapping node slides: shut it eases down to its min and hides; open it shows at its min
+                // and eases out to its largest stop.
+                let slide = n.snap.as_ref().and_then(|s| s.largest()).filter(|_| hide != n.hidden);
+                if let Some(big) = slide {
+                    let min = n.min.unwrap_or(24.0);
+                    let from = match n.size { Some(Span::Px { px }) if !n.hidden => px, _ => min };
+                    if !hide { n.hidden = false; n.size = Some(Span::Px { px: min }); }
+                    let (from, to) = if hide { (from, min) } else { (min, big) };
+                    self.snap_anim = Some(SnapAnim { id: id.to_owned(), from, to, start: std::time::Instant::now(), close: hide });
+                } else {
+                    n.hidden = hide;
+                }
             }
             "layout.resize" => {
                 let id = Self::arg(a, "id").unwrap_or_default();
