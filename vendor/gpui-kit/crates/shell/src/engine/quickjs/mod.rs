@@ -7319,6 +7319,7 @@ impl ShellRuntime {
                 "key_context",
                 "aria_level",
                 "keep_mounted",
+                "occlude",
                 "on_item_click",
                 "on_item_secondary_click",
                 "on_change",
@@ -8377,6 +8378,7 @@ impl ShellRuntime {
             | "key_context"
             | "aria_level"
             | "keep_mounted"
+            | "occlude"
             | "tab_index"
             | "tab_stop"
             | "href"
@@ -8434,6 +8436,7 @@ impl ShellRuntime {
                     "key_context" => "key_context",
                     "aria_level" => "aria_level",
                     "keep_mounted" => "keep_mounted",
+                    "occlude" => "occlude",
                     "tab_index" => "tab_index",
                     "tab_stop" => "tab_stop",
                     "id" => "id",

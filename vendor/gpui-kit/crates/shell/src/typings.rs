@@ -1522,6 +1522,11 @@ const ELEMENT_METHODS: &str = r#"    /**
      */
     keep_mounted<Self extends Element>(this: Self, value?: boolean): Self;
     /**
+     * HERDR: blocks the pointer from what's under this element: nothing below
+     * it is hovered or clicked while the pointer is over it. Needs an `id`.
+     */
+    occlude<Self extends Element>(this: Self, value?: boolean): Self;
+    /**
      * `handler(key, cx)` when a row of a virtual list is clicked, where `key`
      * is what the list's `get_key(index)` returned for that row.
      *
@@ -4062,6 +4067,7 @@ mod tests {
         "panel",
         "aria_level",
         "keep_mounted",
+        "occlude",
         "on_item_click",
         "on_item_secondary_click",
         "on_change",

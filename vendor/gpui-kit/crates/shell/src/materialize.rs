@@ -393,6 +393,8 @@ struct Behavior {
     aria_level: Option<usize>,
     /// Whether a shut `AccordionPanel` stays in the tree.
     keep_mounted: bool,
+    /// HERDR: whether this element blocks the pointer from what's under it (hover, clicks).
+    occlude: bool,
     /// The key-binding context this element and its subtree sit in.
     ///
     /// What a keymap's `context` predicate is matched against, so a chord can
@@ -2203,6 +2205,7 @@ fn flex_element(
     let focus = tracked_focus(runtime, &behavior, "div");
     let identity = element_id(id, behavior.key.clone());
     let stateful = element.id(identity.clone());
+    let stateful = if behavior.occlude { stateful.occlude() } else { stateful };
     let stateful = with_gpui_focus(stateful, &behavior, focus.as_ref());
     let stateful = with_input_handlers(stateful, &behavior, runtime);
     let stateful = components::dock::with_commands(stateful, &behavior, runtime, cx);
@@ -3436,6 +3439,7 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
                 .map(|level| level.max(1.0) as usize);
         }
         "keep_mounted" => behavior.keep_mounted = flag.unwrap_or(true),
+        "occlude" => behavior.occlude = flag.unwrap_or(true),
         "key_context" => {
             behavior.key_context = args
                 .first()
