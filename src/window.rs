@@ -60,6 +60,77 @@ fn traffic_light_divider_inset(n: &Node, axis: Axis, index: usize, macos: bool, 
     }).reduce(f32::min).unwrap_or(0.0)
 }
 
+thread_local! {
+    /// How near the pointer is to each divider with a hover line (0 to 1), by "<container>/<index>".
+    static DIVIDER_NEAR: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+    static DIVIDER_CLOCK: std::time::Instant = std::time::Instant::now();
+}
+
+/// A divider's hover line: it watches the pointer anywhere in the window and fades in as it comes
+/// within `reach`, drawn after the panes beside it (deferred) so neither side covers it.
+fn divider_glow(key: String, hover: crate::layout::LineHover, row: bool, top: f32, dragging: bool) -> AnyElement {
+    use crate::layout::LineStyle;
+    let zoom = settings::zoom();
+    let near = if dragging { 1.0 } else { DIVIDER_NEAR.with(|m| m.borrow().get(&key).copied().unwrap_or(0.0)) };
+    let color = c(&hover.color);
+    let glow = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _cx| {
+            let reach = hover.reach.max(1.0) * zoom;
+            let watch = key.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, _| {
+                if phase != DispatchPhase::Bubble { return; }
+                let (along, across, lo, hi) = if row {
+                    (f32::from(e.position.y), f32::from(e.position.x), f32::from(bounds.top()), f32::from(bounds.bottom()))
+                } else {
+                    (f32::from(e.position.x), f32::from(e.position.y), f32::from(bounds.left()), f32::from(bounds.right()))
+                };
+                let centre = if row { f32::from(bounds.center().x) } else { f32::from(bounds.center().y) };
+                let v = if along < lo || along > hi { 0.0 } else { ((1.0 - (across - centre).abs() / reach).clamp(0.0, 1.0) * 10.0).round() / 10.0 };
+                let changed = DIVIDER_NEAR.with(|m| {
+                    let mut m = m.borrow_mut();
+                    let old = m.get(&watch).copied().unwrap_or(0.0);
+                    if old != v { m.insert(watch.clone(), v); true } else { false }
+                });
+                if changed { window.refresh(); }
+            });
+            if near <= 0.0 { return; }
+            let paint = Hsla { a: color.a * near, ..color };
+            let w = hover.width.max(0.5) * zoom;
+            let (x0, y0) = (bounds.center().x, bounds.top() + px(top));
+            let (cx0, cy0) = (bounds.left(), bounds.center().y);
+            match hover.style {
+                LineStyle::Line => {
+                    let r = if row { Bounds::new(point(x0 - px(w / 2.0), y0), size(px(w), bounds.bottom() - y0)) }
+                        else { Bounds::new(point(cx0, cy0 - px(w / 2.0)), size(bounds.size.width, px(w))) };
+                    window.paint_quad(fill(r, paint));
+                }
+                LineStyle::Wave => {
+                    // A wave every 24px, 4px either side, drifting while it shows.
+                    let (amp, period) = (4.0 * zoom, 24.0 * zoom);
+                    let t = DIVIDER_CLOCK.with(|c| c.elapsed().as_secs_f32());
+                    let shift = (t / 1.8).fract() * period;
+                    let mut path = PathBuilder::stroke(px(w));
+                    let (start, end) = if row { (f32::from(y0), f32::from(bounds.bottom())) } else { (f32::from(bounds.left()), f32::from(bounds.right())) };
+                    let at = |s: f32, off: f32| if row { point(x0 + px(off), px(s)) } else { point(px(s), cy0 + px(off)) };
+                    let mut s = start - shift;
+                    path.move_to(at(s, 0.0));
+                    let mut side = 1.0;
+                    while s < end {
+                        path.curve_to(at(s + period / 2.0, 0.0), at(s + period / 4.0, amp * side));
+                        s += period / 2.0;
+                        side = -side;
+                    }
+                    if let Ok(path) = path.build() { window.paint_path(path, paint); }
+                    window.request_animation_frame();
+                }
+            }
+        },
+    )
+    .size_full();
+    div().absolute().inset_0().child(deferred(glow).with_priority(1)).into_any_element()
+}
+
 fn separator_line(row: bool, width: f32, color: Hsla, top: f32) -> Div {
     div().bg(color)
         .when(row, |d| d.w(px(width)))
@@ -4521,6 +4592,13 @@ impl AppWindow {
             }
             sep = sep.child(separator_line(row, w, color, top));
         }
+        if n.resizable()
+            && let Some(hover) = n.divider.as_ref().and_then(|d| d.hover.clone())
+        {
+            let top = traffic_light_divider_inset(n, axis, index, cfg!(target_os = "macos"), zoom) * zoom;
+            let dragging = self.drag.as_ref().is_some_and(|d| d.container == n.id && d.index == index);
+            sep = sep.child(divider_glow(format!("{}/{index}", n.id), hover, row, top, dragging));
+        }
         if n.resizable() {
             let container = n.id.clone();
             let hit = HANDLE.max(width);
@@ -5052,7 +5130,7 @@ fn dock(root: &mut Node, block: Node, place: &str, wrapper_id: String) {
     let mut wrapper = Node::container(wrapper_id, axis, children);
     wrapper.toast = toast;
     wrapper.terminal_menu = terminal_menu;
-    wrapper.divider = Some(Line { width: 1.0, color: "border".into() });
+    wrapper.divider = Some(Line { width: 1.0, color: "border".into(), hover: None });
     *root = wrapper;
 }
 

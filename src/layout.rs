@@ -89,6 +89,42 @@ pub struct Line {
     pub width: f32,
     #[serde(default = "border_token")]
     pub color: String,
+    /// On a resizable divider: a line that fades in as the pointer comes near, so it shows where to drag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hover: Option<LineHover>,
+}
+
+/// How a divider shows the pointer coming near: `reach` px away it starts to show, and it is fully
+/// shown on the divider (and while it's dragged).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LineHover {
+    #[serde(default = "foreground_token")]
+    pub color: String,
+    #[serde(default = "two")]
+    pub width: f32,
+    #[serde(default = "reach")]
+    pub reach: f32,
+    #[serde(default)]
+    pub style: LineStyle,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineStyle {
+    #[default]
+    Line,
+    /// A wavy line that sways while it shows.
+    Wave,
+}
+
+fn foreground_token() -> String {
+    "foreground".into()
+}
+fn two() -> f32 {
+    2.0
+}
+fn reach() -> f32 {
+    48.0
 }
 
 fn one() -> f32 {
@@ -777,6 +813,19 @@ mod tests {
 
     fn term(id: &str) -> Node {
         Node::block(id, Content::Terminal { terminal: format!("t-{id}") })
+    }
+
+    #[test]
+    fn divider_hover_reads_with_defaults_and_writes_back() {
+        let json = r#"{ "id": "root", "type": "row", "divider": { "width": 1, "hover": { "style": "wave", "reach": 40 } },
+          "children": [ { "id": "a", "type": "block", "content": { "mod": "x" } } ] }"#;
+        let n: Node = serde_json::from_str(json).unwrap();
+        let h = n.divider.as_ref().and_then(|d| d.hover.clone()).unwrap();
+        assert_eq!((h.style, h.reach, h.width, h.color.as_str()), (LineStyle::Wave, 40.0, 2.0, "foreground"));
+        let back: Node = serde_json::from_str(&serde_json::to_string(&n).unwrap()).unwrap();
+        assert_eq!(back.divider, n.divider);
+        let plain: Node = serde_json::from_str(r#"{ "id": "r", "type": "row", "divider": { "width": 1 }, "children": [] }"#).unwrap();
+        assert!(plain.divider.unwrap().hover.is_none());
     }
 
     #[test]
