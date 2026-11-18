@@ -443,6 +443,9 @@ struct Drag {
     axis: Axis,
     /// A node with `snap` dragged under its `close_below`: hidden when the drag ends.
     close: Option<String>,
+    /// Where the press was, and whether it has moved since: a press that doesn't move is a click.
+    down: Point<Pixels>,
+    moved: bool,
 }
 
 #[derive(Default)]
@@ -4628,10 +4631,15 @@ impl AppWindow {
                     .when(!row, |d| d.left_0().right_0().top(px((width - hit) / 2.0)).h(px(hit)).cursor_row_resize())
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                             if let Some(space) = this.model.space_of(&container)
                                 && this.require_document(space.machine.as_deref()).is_err() { return; }
-                            this.drag = Some(Drag { container: container.clone(), index, axis, close: None });
+                            // A snapping node beside this divider: a click (no drag) switches between its stops.
+                            let snapping = this.find_node_mut(&container).and_then(|n| {
+                                let shown: Vec<&Node> = n.children().iter().filter(|c| !c.hidden).collect();
+                                [shown.get(index), shown.get(index + 1)].into_iter().flatten().find(|c| c.snap.is_some()).map(|c| c.id.clone())
+                            });
+                            this.drag = Some(Drag { container: container.clone(), index, axis, close: snapping, down: ev.position, moved: false });
                             cx.stop_propagation();
                         }),
                     ),
@@ -4646,7 +4654,11 @@ impl AppWindow {
         let Some(id) = d.close else { return };
         let Some(n) = self.find_node_mut(&id) else { return };
         let (Some(snap), Some(Span::Px { px: from })) = (n.snap.clone(), n.size) else { return };
-        let (to, close) = snap.place(from);
+        let (to, close) = if d.moved { snap.place(from) } else {
+            // A click: open (at or past the largest stop) goes to the smallest, anything else opens.
+            let (small, big) = (snap.stops.iter().copied().reduce(f32::min).unwrap_or(from), snap.largest().unwrap_or(from));
+            (if from >= big - 0.5 { small } else { big }, false)
+        };
         let to = if close { n.min.unwrap_or(24.0) } else { to };
         if (to - from).abs() < 0.5 && !close { return; }
         self.snap_anim = Some(SnapAnim { id, from, to, start: std::time::Instant::now(), close });
@@ -4670,6 +4682,12 @@ impl AppWindow {
     }
 
     fn drag_to(&mut self, pos: Point<Pixels>) {
+        // Under a few px it's still a click; past that it's a drag for good.
+        if let Some(d) = self.drag.as_mut() && !d.moved {
+            let dist = (f32::from(pos.x - d.down.x)).abs().max((f32::from(pos.y - d.down.y)).abs());
+            if dist < 4.0 { return; }
+            d.moved = true;
+        }
         let Some(d) = &self.drag else { return };
         let (container, index, axis) = (d.container.clone(), d.index, d.axis);
         let Some(node) = self.find_node_mut(&container).map(|n| n.clone()) else { return };
