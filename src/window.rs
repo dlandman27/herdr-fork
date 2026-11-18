@@ -4652,7 +4652,9 @@ impl AppWindow {
             }
             sep = sep.child(separator_line(row, w, color, top));
         }
+        // Not while a dialog or window is open over the layout: the pointer is over that, not the dividers.
         if n.resizable()
+            && !self.overlays.iter().any(|o| matches!(o.kind, OverlayKind::Dialog | OverlayKind::Window))
             && let Some(hover) = n.divider.as_ref().and_then(|d| d.hover.clone())
         {
             let top = traffic_light_divider_inset(n, axis, index, cfg!(target_os = "macos"), zoom) * zoom;
