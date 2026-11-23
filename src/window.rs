@@ -127,7 +127,12 @@ fn divider_glow<V: 'static>(key: String, hover: crate::layout::LineHover, row: b
                         s += period / 2.0;
                         side = -side;
                     }
-                    if let Ok(path) = path.build() { window.paint_path(path, paint); }
+                    // Clipped to the divider's own span (plus the wave's sway): it starts up to a period early as
+                    // it drifts, which drew into whatever sits above (a top bar).
+                    let pad = px(amp + w);
+                    let mask = if row { Bounds::new(point(x0 - pad, y0), size(pad * 2.0, bounds.bottom() - y0)) }
+                        else { Bounds::new(point(bounds.left(), cy0 - pad), size(bounds.size.width, pad * 2.0)) };
+                    if let Ok(path) = path.build() { window.with_content_mask(Some(ContentMask { bounds: mask }), |window| window.paint_path(path, paint)); }
                     window.request_animation_frame();
                 }
             }
@@ -455,7 +460,7 @@ struct SnapAnim {
     restore: Option<f32>,
 }
 
-const SNAP_MS: f32 = 180.0;
+const SNAP_MS: f32 = 260.0;
 
 struct Drag {
     container: String,
@@ -3557,9 +3562,12 @@ impl AppWindow {
                 if let Some(big) = slide {
                     let min = n.min.unwrap_or(24.0);
                     let from = match n.size { Some(Span::Px { px }) if !n.hidden => px, _ => min };
+                    // Hidden, it keeps the width it was shut at: open it back to that (at least the largest stop).
+                    let kept = match n.size { Some(Span::Px { px }) if n.hidden => px.max(big), _ => big };
                     if !hide { n.hidden = false; n.size = Some(Span::Px { px: min }); }
-                    let (from, to) = if hide { (from, min) } else { (min, big) };
-                    self.snap_anim = Some(SnapAnim { id: id.to_owned(), from, to, start: std::time::Instant::now(), close: hide, restore: None });
+                    let (from, to) = if hide { (from, min) } else { (min, kept) };
+                    let restore = if hide { Some(from.max(big)) } else { None };
+                    self.snap_anim = Some(SnapAnim { id: id.to_owned(), from, to, start: std::time::Instant::now(), close: hide, restore });
                 } else if n.slide && hide != n.hidden && let Some(w) = width {
                     // A sliding node: from nothing to its width, or from its width to nothing (and kept).
                     if !hide { n.hidden = false; n.size = Some(Span::Px { px: 0.0 }); }
@@ -4705,11 +4713,12 @@ impl AppWindow {
         self.snap_anim = Some(SnapAnim { id, from, to, start: std::time::Instant::now(), close, restore: None });
     }
 
-    /// One frame of a snap ease (ease-out); at the end it lands, and a closing node hides.
+    /// One frame of a snap ease (ease-in-out); at the end it lands, and a closing node hides.
     fn tick_snap(&mut self, window: &mut Window) -> bool {
         let Some(a) = self.snap_anim.as_ref() else { return false };
         let t = (a.start.elapsed().as_secs_f32() * 1000.0 / SNAP_MS).min(1.0);
-        let k = 1.0 - (1.0 - t).powi(3);
+        // Ease in and out (cubic): starts gently instead of jumping.
+        let k = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
         let (id, px, done, close, restore) = (a.id.clone(), a.from + (a.to - a.from) * k, t >= 1.0, a.close, a.restore);
         if let Some(n) = self.find_node_mut(&id) {
             n.size = Some(Span::Px { px: px.round() });
