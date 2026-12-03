@@ -8261,7 +8261,7 @@ impl ShellRuntime {
                             ctx,
                             &format!(
                                 "{method}(button, handler) expects a button first: \
-                                 \"left\", \"right\" or \"middle\""
+                                 \"left\", \"right\", \"middle\", \"back\" or \"forward\""
                             ),
                         )
                     })?;
@@ -8278,12 +8278,16 @@ impl ShellRuntime {
                     ("on_mouse_up", "left") => "on_mouse_up_left",
                     ("on_mouse_up", "right") => "on_mouse_up_right",
                     ("on_mouse_up", "middle") => "on_mouse_up_middle",
+                    ("on_mouse_down", "back") => "on_mouse_down_back",
+                    ("on_mouse_down", "forward") => "on_mouse_down_forward",
+                    ("on_mouse_up", "back") => "on_mouse_up_back",
+                    ("on_mouse_up", "forward") => "on_mouse_up_forward",
                     (_, other) => {
                         return Err(Exception::throw_type(
                             ctx,
                             &format!(
                                 "`{other}` is not a mouse button; \
-                                 expected \"left\", \"right\" or \"middle\""
+                                 expected \"left\", \"right\", \"middle\", \"back\" or \"forward\""
                             ),
                         ));
                     }
@@ -9756,6 +9760,8 @@ fn mouse_button_payload<'js>(
         match button {
             gpui::MouseButton::Right => "right",
             gpui::MouseButton::Middle => "middle",
+            gpui::MouseButton::Navigate(gpui::NavigationDirection::Back) => "back",
+            gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward) => "forward",
             _ => "left",
         },
     )?;

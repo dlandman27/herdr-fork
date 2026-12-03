@@ -139,6 +139,8 @@ pub enum LineStyle {
     Line,
     /// A wavy line that sways while it shows.
     Wave,
+    /// A solid line with a pill-shaped grab handle at its middle.
+    Handle,
 }
 
 fn foreground_token() -> String {

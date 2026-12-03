@@ -111,6 +111,21 @@ fn divider_glow<V: 'static>(key: String, hover: crate::layout::LineHover, row: b
                         else { Bounds::new(point(cx0, cy0 - px(w / 2.0)), size(bounds.size.width, px(w))) };
                     window.paint_quad(fill(r, paint));
                 }
+                LineStyle::Handle => {
+                    // Like iOS's split view: the line, quiet, and a bright pill to grab at its middle (5 × 48, fully round).
+                    let line = Hsla { a: paint.a * 0.35, ..paint };
+                    let r = if row { Bounds::new(point(x0 - px(w / 2.0), y0), size(px(w), bounds.bottom() - y0)) }
+                        else { Bounds::new(point(cx0, cy0 - px(w / 2.0)), size(bounds.size.width, px(w))) };
+                    window.paint_quad(fill(r, line));
+                    let (thick, long) = (5.0 * zoom, 48.0 * zoom);
+                    let pill = if row {
+                        let mid = y0 + (bounds.bottom() - y0) / 2.0;
+                        Bounds::new(point(x0 - px(thick / 2.0), mid - px(long / 2.0)), size(px(thick), px(long)))
+                    } else {
+                        Bounds::new(point(bounds.center().x - px(long / 2.0), cy0 - px(thick / 2.0)), size(px(long), px(thick)))
+                    };
+                    window.paint_quad(fill(pill, paint).corner_radii(px(thick / 2.0)));
+                }
                 LineStyle::Wave => {
                     // A wave every 24px, 4px either side, drifting while it shows.
                     let (amp, period) = (4.0 * zoom, 24.0 * zoom);
