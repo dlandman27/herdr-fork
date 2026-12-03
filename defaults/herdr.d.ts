@@ -85,6 +85,8 @@ export function playSound(sound: string): null;
  *   Shipped layouts/mods are replaced at start; edits move to <name>-edited.
  *   Herdr (main) inherits settings; Herdr 98 and Terminals bring their own look. Clone to change shipped looks beyond theme picks.
  *   layout.reset {name?} resets a shipped layout and its clicks.
+ * Web blocks ({ "web": url } content; shared("herdr.web.<id>") = { url, title, loading, canGoBack, canGoForward }):
+ *   web.back|forward|reload {id?}, web.navigate {id?, url} (id defaults to the shown page).
  * App: mod.open {name}, overlay.close {id?}, app.help, app.reset, app.theme {name}, app.zoom_in|zoom_out|zoom_reset.
  * Mods: "<mod>.<command>" delivers <command> to that mod's nextCommand().
  */

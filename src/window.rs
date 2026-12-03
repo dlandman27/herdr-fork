@@ -535,6 +535,8 @@ pub struct AppWindow {
     /// Mods placed once; later the layout decides where (or whether) they show.
     seen: BTreeSet<String>,
     bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// Web blocks' native pages (web.rs).
+    web: crate::web::Shared,
     hidden_fit: pane_size::HiddenFit,
     drag: Option<Drag>,
     /// A snapping node easing to where a drag left it (see `close_snapped`).
@@ -659,6 +661,7 @@ impl AppWindow {
             folders: mods::scan().into_iter().map(|f| (f.id.clone(), f)).collect(),
             seen,
             bounds: Default::default(),
+            web: Default::default(),
             hidden_fit: Default::default(),
             drag: None,
             snap_anim: None,
@@ -904,6 +907,13 @@ impl AppWindow {
                     this.flush_documents(refresh, window, cx);
                 }).is_err() { break; }
                 cx.background_executor().timer(Duration::from_millis(500)).await;
+            }
+        }));
+        w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            // Web pages change url, title and loading on their own: share them.
+            loop {
+                cx.background_executor().timer(Duration::from_millis(500)).await;
+                if this.update(cx, |this, _| crate::web::poll(&this.web)).is_err() { break; }
             }
         }));
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -3647,6 +3657,12 @@ impl AppWindow {
                 }
                 return;
             }
+            "web.back" | "web.forward" | "web.reload" | "web.navigate" => {
+                if let Err(e) = crate::web::run(&self.web, name, a) {
+                    self.fail(e);
+                }
+                return;
+            }
             // ---- the app
             "app.welcome" => {
                 self.open_welcome(window, cx);
@@ -4530,6 +4546,32 @@ impl AppWindow {
         el.children(self.render_floats(n, cx)).children(self.pane_grip(&n.id, row, cx)).into_any_element()
     }
 
+    /// Last in the window: puts web blocks' native pages where their blocks
+    /// were laid out. Open dialogs and popups hide the pages they'd be under
+    /// (GPUI can't draw over a native view); a page in one of them still shows.
+    fn web_sync(&self) -> impl IntoElement {
+        let web = |n: &Node| matches!(n.content(), Some(Content::Web { .. })).then(|| n.id.clone());
+        let mut alive: HashSet<String> = self.chrome.walk().into_iter().filter_map(web).collect();
+        alive.extend(self.model.tabs().flat_map(|t| t.root.walk()).filter_map(web));
+        alive.extend(self.overlays.iter().filter_map(|o| o.layout.as_ref()).flat_map(|l| l.walk()).filter_map(web));
+        let modals: Vec<HashSet<String>> = self
+            .overlays
+            .iter()
+            .filter(|o| o.kind.modal_keys())
+            .map(|o| o.layout.as_ref().map(|l| l.walk().into_iter().filter_map(web).collect()).unwrap_or_default())
+            .collect();
+        let host = self.web.clone();
+        canvas(
+            move |_, window, _| {
+                let covered = |id: &str| modals.iter().any(|inside| !inside.contains(id));
+                crate::web::sync(&host, window, &alive, &covered);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0()
+    }
+
     fn render_block(&self, n: &Node, content: &Content, focused: &HashSet<String>, cx: &mut Context<Self>) -> AnyElement {
         match content {
             Content::Terminal { .. } => match self.pane_term(&n.id) {
@@ -4556,6 +4598,7 @@ impl AppWindow {
                 None => div().into_any_element(),
             },
             Content::Mod { .. } => self.render_slot(&n.id, cx),
+            Content::Web { web } => crate::web::element(&self.web, &n.id, web),
             Content::Agent { .. } => match self.shown_agent() {
                 Some(addr) => match self.agent_view(&n.id, &addr) {
                     Some(t) => div().size_full().child(shown_terminal(&t.view, cx)).into_any_element(),
@@ -5474,7 +5517,10 @@ impl Render for AppWindow {
                     }
                 }
             }))
-            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| this.pointer = ev.position))
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                this.pointer = ev.position;
+                crate::web::pointer_down(&this.web);
+            }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
                 if crate::mods::shared("herdr.dragGhost").is_some_and(|v| !v.is_null()) {
                     this.pointer = ev.position;
@@ -5509,6 +5555,7 @@ impl Render for AppWindow {
             .children(win_tracker)
             .child(pane_drag)
             .children(drag_ghost(self.pointer))
+            .child(self.web_sync())
             .child(crate::bench::frame_end())
     }
 }

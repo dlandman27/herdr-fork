@@ -460,6 +460,39 @@ Reset a shipped layout and its clicks (the old file is kept aside).
 |---|---|
 | `name` | no |
 
+## `web.back`
+
+Go back in a web block (default: the shown one).
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+
+## `web.forward`
+
+Go forward in a web block (default: the shown one).
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+
+## `web.reload`
+
+Reload a web block (default: the shown one).
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+
+## `web.navigate`
+
+Open a url in a web block (default: the shown one); its layout keeps its own url.
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+| `url` | yes |
+
 ## `mod.open`
 
 Toggle a mod as the overlay its mod.json describes; calling again closes it.

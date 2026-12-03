@@ -84,6 +84,10 @@ pub const COMMANDS: &[Command] = &[
     cmd("layout.resize", &[req("id"), opt("px"), opt("weight")], "Size a layout node."),
     cmd("layout.select", &[req("stack"), req("child")], "Show one child of a stack."),
     cmd("layout.reset", &[opt("name")], "Reset a shipped layout and its clicks (the old file is kept aside)."),
+    cmd("web.back", &[opt("id")], "Go back in a web block (default: the shown one)."),
+    cmd("web.forward", &[opt("id")], "Go forward in a web block (default: the shown one)."),
+    cmd("web.reload", &[opt("id")], "Reload a web block (default: the shown one)."),
+    cmd("web.navigate", &[opt("id"), req("url")], "Open a url in a web block (default: the shown one); its layout keeps its own url."),
     cmd("mod.open", &[req("name")], "Toggle a mod as the overlay its mod.json describes; calling again closes it."),
     cmd("overlay.close", &[opt("id")], "Close an overlay (default: the top dialog or popup)."),
     // The app.

@@ -1,5 +1,5 @@
 //! Layout primitives: a tree of blocks and containers.
-//! A node is a block (terminal, mod, or the active tab) or a
+//! A node is a block (terminal, mod, web page, or the active tab) or a
 //! container (row, column, stack). Pure data + tree operations, so the
 //! rules are testable without a window.
 
@@ -28,6 +28,8 @@ pub enum Content {
     },
     /// An agent's terminal, full size (`"focused"`: the selected agent).
     Agent { agent: String },
+    /// A web page (a native browser over the block; macOS).
+    Web { web: String },
 }
 
 /// Which side of its node a floating block sits on. Left/right make it
@@ -842,6 +844,16 @@ mod tests {
         let n: Node = serde_json::from_str(json).unwrap();
         assert_eq!(n.content(), Some(&Content::Agent { agent: "focused".into() }));
         assert_eq!((n.floating[0].edge, n.floating[0].align), (Edge::Left, Align::Center));
+        let back: Node = serde_json::from_str(&serde_json::to_string(&n).unwrap()).unwrap();
+        assert_eq!(back, n);
+    }
+
+    #[test]
+    fn web_blocks_round_trip() {
+        let json = r#"{ "id": "dock-chat", "type": "block", "content": { "web": "https://www.notion.so/x" } }"#;
+        let n: Node = serde_json::from_str(json).unwrap();
+        assert_eq!(n.content(), Some(&Content::Web { web: "https://www.notion.so/x".into() }));
+        assert!(!n.is_pane());
         let back: Node = serde_json::from_str(&serde_json::to_string(&n).unwrap()).unwrap();
         assert_eq!(back, n);
     }
