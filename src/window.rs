@@ -4575,23 +4575,26 @@ impl AppWindow {
                 .child(inner)
                 .into_any_element();
         }
+        // Placed where the node is in the window (a deferred element's own absolute position would be the window's).
+        let Some(at) = self.bounds.borrow().get(&id).copied() else { return slot.child(inner).into_any_element() };
         let row = axis == Axis::Row;
         let size = settings::z(width);
+        let origin = match (row, last) {
+            (true, true) => point(at.right() - size, at.top()),
+            (false, true) => point(at.left(), at.bottom() - size),
+            _ => at.origin,
+        };
         let wide = div()
             .id(SharedString::from(format!("peek-open-{id}")))
-            .absolute()
             .flex()
             .occlude()
-            .when(row, |d| d.top_0().bottom_0().w(size))
-            .when(!row, |d| d.left_0().right_0().h(size))
-            .when(row && !last, |d| d.left_0())
-            .when(row && last, |d| d.right_0())
-            .when(!row && !last, |d| d.top_0())
-            .when(!row && last, |d| d.bottom_0())
+            .when(row, |d| d.w(size).h(at.size.height))
+            .when(!row, |d| d.h(size).w(at.size.width))
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                 if *on { this.peek_gen += 1 } else { this.peek_after(None, 220, cx) }
             }))
             .child(inner);
+        let wide = anchored().position(origin).child(wide);
         slot.child(deferred(wide).with_priority(1)).into_any_element()
     }
 
