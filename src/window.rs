@@ -11,7 +11,7 @@ mod pane_drag;
 mod pane_size;
 mod titlebar;
 
-use crate::layout::{Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Line, Node, PaneFrame, Size as Span};
+use crate::layout::{Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Line, Node, PaneFrame, Peek, Size as Span};
 use crate::model::{self, Tab, Model};
 use crate::mods::{self, Found, Instance, Request};
 use crate::settings;
@@ -1390,6 +1390,10 @@ impl AppWindow {
                 {
                     mods.push((format!("{}#header", n.id), Instance { name: name.clone(), props: props.clone() }));
                 }
+                // A peek panel's copy stays alive while its node shows, so it opens at once.
+                if let Some(Peek { content: Content::Mod { name, props }, .. }) = &n.peek {
+                    mods.push((format!("{}#peek", n.id), Instance { name: name.clone(), props: props.clone() }));
+                }
             }
         };
         for n in self.chrome.visible_blocks() {
@@ -1464,6 +1468,9 @@ impl AppWindow {
                     let (slot, i) = float_mod(&f.id, name, props);
                     out.insert(slot, i);
                 }
+            }
+            if let Some(Peek { content: Content::Mod { name, props }, .. }) = &n.peek {
+                out.insert(format!("{}#peek", n.id), inst(name, props));
             }
         }
         // The layout's pane header, shown or not (`pane_frame` says what's drawn now).
@@ -4526,14 +4533,14 @@ impl AppWindow {
                     // No clipping here: a child's shadow may fall outside it (the child clips itself).
                     let mut slot = div().relative().flex().min_w_0().min_h_0();
                     slot = sized(slot, child, axis, total);
-                    // Only while it's collapsed: at its smallest snap stop (or, without stops, narrower than the peek width).
-                    let narrow = |px: f32, w: f32| match child.snap.as_ref().and_then(|s| s.stops.iter().copied().reduce(f32::min)) {
-                        Some(least) if child.snap.as_ref().is_some_and(|s| s.stops.len() > 1) => px <= least + 1.0,
-                        _ => px < w,
+                    // Only while it's collapsed: at its smallest snap stop.
+                    let collapsed = match (&child.size, child.snap.as_ref().and_then(|s| s.stops.iter().copied().reduce(f32::min))) {
+                        (Some(Span::Px { px }), Some(least)) => *px <= least + 1.0,
+                        _ => false,
                     };
-                    let wide = child.peek_open.filter(|w| match child.size { Some(Span::Px { px }) => narrow(px, *w), _ => false });
+                    let wide = child.peek.as_ref().filter(|_| collapsed);
                     match wide {
-                        Some(w) => el = el.child(self.peek_slot(slot, child, axis, w, i + 1 == shown.len(), focused, frame, cx)),
+                        Some(p) => el = el.child(self.peek_slot(slot, child, axis, p, i + 1 == shown.len(), focused, frame, cx)),
                         None => el = el.child(slot.child(self.render_node(child, focused, frame, cx))),
                     }
                 }
@@ -4565,42 +4572,42 @@ impl AppWindow {
         el.children(self.render_floats(n, cx)).children(self.pane_grip(&n.id, row, cx)).into_any_element()
     }
 
-    /// A `peek_open` node narrower than its peek width: hovered a moment, it draws at that
-    /// width over its neighbours (on top of everything, so they don't move) and shuts a
-    /// moment after the pointer leaves it. Its slot keeps its own size underneath.
+    /// A collapsed node with a `peek` panel: hovered a moment, the panel opens beside it (after the
+    /// node, or before it when the node is last), over the neighbours, which don't move. It shuts a
+    /// moment after the pointer leaves both. The node itself is drawn as always.
     #[allow(clippy::too_many_arguments)]
-    fn peek_slot(&self, slot: Div, n: &Node, axis: Axis, width: f32, last: bool, focused: &HashSet<String>, frame: Option<&PaneFrame>, cx: &mut Context<Self>) -> AnyElement {
+    fn peek_slot(&self, slot: Div, n: &Node, axis: Axis, peek: &Peek, last: bool, focused: &HashSet<String>, frame: Option<&PaneFrame>, cx: &mut Context<Self>) -> AnyElement {
         let id = n.id.clone();
-        let inner = self.render_node(n, focused, frame, cx);
+        let hover = id.clone();
+        let slot = slot
+            .id(SharedString::from(format!("peek-{id}")))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                if *on { this.peek_after(Some(hover.clone()), 250, cx) } else { this.peek_after(None, 220, cx) }
+            }))
+            .child(self.render_node(n, focused, frame, cx));
         if self.peeked.as_deref() != Some(id.as_str()) {
-            let hover = id.clone();
-            return slot
-                .id(SharedString::from(format!("peek-{id}")))
-                .on_hover(cx.listener(move |this, on: &bool, _, cx| this.peek_after(if *on { Some(hover.clone()) } else { None }, 250, cx)))
-                .child(inner)
-                .into_any_element();
+            return slot.into_any_element();
         }
-        // Placed where the node is in the window (a deferred element's own absolute position would be the window's).
-        let Some(at) = self.bounds.borrow().get(&id).copied() else { return slot.child(inner).into_any_element() };
         let row = axis == Axis::Row;
-        let size = settings::z(width);
-        let origin = match (row, last) {
-            (true, true) => point(at.right() - size, at.top()),
-            (false, true) => point(at.left(), at.bottom() - size),
-            _ => at.origin,
-        };
-        let wide = div()
+        let size = settings::z(peek.width);
+        let away = match n.size { Some(Span::Px { px }) => px, _ => 0.0 } + peek.gap.unwrap_or(8.0);
+        let away = settings::z(away);
+        let panel = div()
             .id(SharedString::from(format!("peek-open-{id}")))
+            .absolute()
             .flex()
             .occlude()
-            .when(row, |d| d.w(size).h(at.size.height))
-            .when(!row, |d| d.h(size).w(at.size.width))
+            .when(row, |d| d.top_0().bottom_0().w(size))
+            .when(!row, |d| d.left_0().right_0().h(size))
+            .when(row && !last, |d| d.left(away))
+            .when(row && last, |d| d.right(away))
+            .when(!row && !last, |d| d.top(away))
+            .when(!row && last, |d| d.bottom(away))
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                 if *on { this.peek_gen += 1 } else { this.peek_after(None, 220, cx) }
             }))
-            .child(inner);
-        let wide = anchored().position(origin).child(wide);
-        slot.child(deferred(wide).with_priority(1)).into_any_element()
+            .child(self.render_slot(&format!("{id}#peek"), cx));
+        slot.child(deferred(panel).with_priority(1)).into_any_element()
     }
 
     /// Opens (`Some`) or shuts the hover-opened node after `ms`, unless the pointer moves first.

@@ -60,6 +60,17 @@ pub enum Align {
     End,
 }
 
+/// A panel a collapsed node opens beside itself while hovered (`peek`). Its mod copy's slot is `<node>#peek`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Peek {
+    /// px wide; as tall as the node.
+    pub width: f32,
+    /// px between the node and the panel (default 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f32>,
+    pub content: Content,
+}
+
 /// A block floating over a node, snapped to one of its edges. People drag it
 /// to another edge or corner; it sizes to its content.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -409,10 +420,10 @@ pub struct Node {
     /// Shown or hidden (layout.show/hide/toggle), it slides open or shut instead of appearing at once.
     #[serde(default, skip_serializing_if = "is_false")]
     pub slide: bool,
-    /// Collapsed (at its smallest snap stop, or narrower than this px without stops), hovering the node opens it at this width over its neighbours
-    /// (they don't move) until the pointer leaves; `layout.peek_close` shuts it.
+    /// While collapsed (at its smallest snap stop), hovering the node opens this panel beside it,
+    /// over its neighbours (they don't move), until the pointer leaves both; `layout.peek_close` shuts it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub peek_open: Option<f32>,
+    pub peek: Option<Peek>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     /// A name for people: tab captions use it.
@@ -491,7 +502,7 @@ impl Node {
             max: None,
             snap: None,
             slide: false,
-            peek_open: None,
+            peek: None,
             hidden: false,
             title: None,
             background: None,
