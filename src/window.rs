@@ -545,6 +545,8 @@ pub struct AppWindow {
     /// a count that cancels a pending open or close when the pointer changes its mind.
     peeked: Option<String>,
     peek_gen: u64,
+    /// Whether the pointer is on the node, on its open panel (the two hovers arrive in either order).
+    peek_over: (bool, bool),
     written_layout: String,
     /// The shown layout as its file has it; `chrome` is this plus the clicks
     /// (layout_sync.rs).
@@ -671,6 +673,7 @@ impl AppWindow {
             snap_anim: None,
             peeked: None,
             peek_gen: 0,
+            peek_over: (false, false),
             written_layout: String::new(),
             file_chrome: default_layout("main"),
             written_state: String::new(),
@@ -4582,12 +4585,14 @@ impl AppWindow {
         let slot = slot
             .id(SharedString::from(format!("peek-{id}")))
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                if *on { this.peek_after(Some(hover.clone()), 250, cx) } else { this.peek_after(None, 220, cx) }
+                this.peek_over.0 = *on;
+                this.peek_hover(&hover, cx);
             }))
             .child(self.render_node(n, focused, frame, cx));
         if self.peeked.as_deref() != Some(id.as_str()) {
             return slot.into_any_element();
         }
+        let over = id.clone();
         let row = axis == Axis::Row;
         let size = settings::z(peek.width);
         let away = match n.size { Some(Span::Px { px }) => px, _ => 0.0 } + peek.gap.unwrap_or(8.0);
@@ -4604,10 +4609,23 @@ impl AppWindow {
             .when(!row && !last, |d| d.top(away))
             .when(!row && last, |d| d.bottom(away))
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                if *on { this.peek_gen += 1 } else { this.peek_after(None, 220, cx) }
+                this.peek_over.1 = *on;
+                this.peek_hover(&over, cx);
             }))
             .child(self.render_slot(&format!("{id}#peek"), cx));
         slot.child(deferred(panel).with_priority(1)).into_any_element()
+    }
+
+    /// The pointer moved onto or off the node or its panel: on either, it stays (or opens, from the
+    /// node, after a moment); off both, it shuts a moment later.
+    fn peek_hover(&mut self, id: &str, cx: &mut Context<Self>) {
+        let open = self.peeked.as_deref() == Some(id);
+        match self.peek_over {
+            (false, false) => self.peek_after(None, 220, cx),
+            _ if open => self.peek_gen += 1,
+            (true, _) => self.peek_after(Some(id.to_owned()), 250, cx),
+            _ => {}
+        }
     }
 
     /// Opens (`Some`) or shuts the hover-opened node after `ms`, unless the pointer moves first.
@@ -4632,6 +4650,9 @@ impl AppWindow {
         self.peek_gen += 1;
         if self.peeked == to {
             return;
+        }
+        if to.is_none() {
+            self.peek_over.1 = false; // the panel goes without a leave
         }
         crate::mods::set_shared("herdr.peek".to_owned(), to.clone().map(Value::String).unwrap_or(Value::Null));
         self.peeked = to;
