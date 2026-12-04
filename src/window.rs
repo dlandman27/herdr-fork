@@ -4526,7 +4526,12 @@ impl AppWindow {
                     // No clipping here: a child's shadow may fall outside it (the child clips itself).
                     let mut slot = div().relative().flex().min_w_0().min_h_0();
                     slot = sized(slot, child, axis, total);
-                    let wide = child.peek_open.filter(|w| match child.size { Some(Span::Px { px }) => px < *w, _ => false });
+                    // Only while it's collapsed: at its smallest snap stop (or, without stops, narrower than the peek width).
+                    let narrow = |px: f32, w: f32| match child.snap.as_ref().and_then(|s| s.stops.iter().copied().reduce(f32::min)) {
+                        Some(least) if child.snap.as_ref().is_some_and(|s| s.stops.len() > 1) => px <= least + 1.0,
+                        _ => px < w,
+                    };
+                    let wide = child.peek_open.filter(|w| match child.size { Some(Span::Px { px }) => narrow(px, *w), _ => false });
                     match wide {
                         Some(w) => el = el.child(self.peek_slot(slot, child, axis, w, i + 1 == shown.len(), focused, frame, cx)),
                         None => el = el.child(slot.child(self.render_node(child, focused, frame, cx))),

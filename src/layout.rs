@@ -409,7 +409,7 @@ pub struct Node {
     /// Shown or hidden (layout.show/hide/toggle), it slides open or shut instead of appearing at once.
     #[serde(default, skip_serializing_if = "is_false")]
     pub slide: bool,
-    /// Narrower than this (px), hovering the node opens it at this width over its neighbours
+    /// Collapsed (at its smallest snap stop, or narrower than this px without stops), hovering the node opens it at this width over its neighbours
     /// (they don't move) until the pointer leaves; `layout.peek_close` shuts it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peek_open: Option<f32>,
