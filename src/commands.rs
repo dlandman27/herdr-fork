@@ -79,6 +79,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("mod.clone", &[req("name"), opt("as")], "Duplicate a mod as <name>-copy (or as)."),
     cmd("layout.set", &[req("layout")], "Replace a personal layout tree; shipped layouts accept only click/look fields (not structure)."),
     cmd("layout.toggle", &[req("id")], "Hide or show a layout node."),
+    cmd("layout.peek_close", &[], "Shut a node opened by hovering it (`peek_open`)."),
     cmd("layout.show", &[req("id")], "Show a layout node."),
     cmd("layout.hide", &[req("id")], "Hide a layout node."),
     cmd("layout.resize", &[req("id"), opt("px"), opt("weight")], "Size a layout node."),

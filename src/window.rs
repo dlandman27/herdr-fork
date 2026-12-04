@@ -541,6 +541,10 @@ pub struct AppWindow {
     drag: Option<Drag>,
     /// A snapping node easing to where a drag left it (see `close_snapped`).
     snap_anim: Option<SnapAnim>,
+    /// The `peek_open` node shown wide over its neighbours (shared as "herdr.peek"), and
+    /// a count that cancels a pending open or close when the pointer changes its mind.
+    peeked: Option<String>,
+    peek_gen: u64,
     written_layout: String,
     /// The shown layout as its file has it; `chrome` is this plus the clicks
     /// (layout_sync.rs).
@@ -665,6 +669,8 @@ impl AppWindow {
             hidden_fit: Default::default(),
             drag: None,
             snap_anim: None,
+            peeked: None,
+            peek_gen: 0,
             written_layout: String::new(),
             file_chrome: default_layout("main"),
             written_state: String::new(),
@@ -3657,6 +3663,10 @@ impl AppWindow {
                 }
                 return;
             }
+            "layout.peek_close" => {
+                self.set_peek(None, cx);
+                return;
+            }
             "web.back" | "web.forward" | "web.reload" | "web.navigate" => {
                 if let Err(e) = crate::web::run(&self.web, name, a) {
                     self.fail(e);
@@ -4516,7 +4526,11 @@ impl AppWindow {
                     // No clipping here: a child's shadow may fall outside it (the child clips itself).
                     let mut slot = div().relative().flex().min_w_0().min_h_0();
                     slot = sized(slot, child, axis, total);
-                    el = el.child(slot.child(self.render_node(child, focused, frame, cx)));
+                    let wide = child.peek_open.filter(|w| match child.size { Some(Span::Px { px }) => px < *w, _ => false });
+                    match wide {
+                        Some(w) => el = el.child(self.peek_slot(slot, child, axis, w, i + 1 == shown.len(), focused, frame, cx)),
+                        None => el = el.child(slot.child(self.render_node(child, focused, frame, cx))),
+                    }
                 }
                 el
             }
@@ -4544,6 +4558,69 @@ impl AppWindow {
         };
         let row = frame.and_then(|f| f.header.as_ref()).filter(|h| !h.bottom() && !h.hover()).map(pane_size::header_height);
         el.children(self.render_floats(n, cx)).children(self.pane_grip(&n.id, row, cx)).into_any_element()
+    }
+
+    /// A `peek_open` node narrower than its peek width: hovered a moment, it draws at that
+    /// width over its neighbours (on top of everything, so they don't move) and shuts a
+    /// moment after the pointer leaves it. Its slot keeps its own size underneath.
+    #[allow(clippy::too_many_arguments)]
+    fn peek_slot(&self, slot: Div, n: &Node, axis: Axis, width: f32, last: bool, focused: &HashSet<String>, frame: Option<&PaneFrame>, cx: &mut Context<Self>) -> AnyElement {
+        let id = n.id.clone();
+        let inner = self.render_node(n, focused, frame, cx);
+        if self.peeked.as_deref() != Some(id.as_str()) {
+            let hover = id.clone();
+            return slot
+                .id(SharedString::from(format!("peek-{id}")))
+                .on_hover(cx.listener(move |this, on: &bool, _, cx| this.peek_after(if *on { Some(hover.clone()) } else { None }, 250, cx)))
+                .child(inner)
+                .into_any_element();
+        }
+        let row = axis == Axis::Row;
+        let size = settings::z(width);
+        let wide = div()
+            .id(SharedString::from(format!("peek-open-{id}")))
+            .absolute()
+            .flex()
+            .occlude()
+            .when(row, |d| d.top_0().bottom_0().w(size))
+            .when(!row, |d| d.left_0().right_0().h(size))
+            .when(row && !last, |d| d.left_0())
+            .when(row && last, |d| d.right_0())
+            .when(!row && !last, |d| d.top_0())
+            .when(!row && last, |d| d.bottom_0())
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                if *on { this.peek_gen += 1 } else { this.peek_after(None, 220, cx) }
+            }))
+            .child(inner);
+        slot.child(deferred(wide).with_priority(1)).into_any_element()
+    }
+
+    /// Opens (`Some`) or shuts the hover-opened node after `ms`, unless the pointer moves first.
+    fn peek_after(&mut self, to: Option<String>, ms: u64, cx: &mut Context<Self>) {
+        self.peek_gen += 1;
+        let at = self.peek_gen;
+        if to.is_none() && self.peeked.is_none() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(ms)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.peek_gen == at {
+                    this.set_peek(to, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn set_peek(&mut self, to: Option<String>, cx: &mut Context<Self>) {
+        self.peek_gen += 1;
+        if self.peeked == to {
+            return;
+        }
+        crate::mods::set_shared("herdr.peek".to_owned(), to.clone().map(Value::String).unwrap_or(Value::Null));
+        self.peeked = to;
+        cx.notify();
     }
 
     /// Last in the window: puts web blocks' native pages where their blocks
