@@ -165,7 +165,7 @@ mod native {
     use objc2::rc::Retained;
     use objc2::runtime::ProtocolObject;
     use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
-    use objc2_app_kit::{NSView, NSWindowOrderingMode, NSWorkspace};
+    use objc2_app_kit::{NSBackingStoreType, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask, NSWorkspace};
     use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
     use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures};
     use serde_json::{Value, json};
@@ -181,9 +181,16 @@ mod native {
         unsafe { Retained::retain(h.ns_view.as_ptr().cast::<NSView>()) }
     }
 
+    thread_local! {
+        /// Popups a page opened (a sign-in with Google, say): each in a small window of its own,
+        /// sharing the page's session, until the page or the person closes it.
+        static POPUPS: std::cell::RefCell<Vec<(Retained<NSWindow>, Retained<WKWebView>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     define_class!(
         /// Links that want a new window: other sites' open in the default
-        /// browser, the rest (scripted popups, same-site links) in place.
+        /// browser; a scripted popup (window.open: sign-ins) gets a real
+        /// window, so it can talk back to its opener and close itself.
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
         #[name = "HerdrWebUIDelegate"]
@@ -196,23 +203,57 @@ mod native {
             fn create_web_view(
                 &self,
                 web: &WKWebView,
-                _config: &WKWebViewConfiguration,
+                config: &WKWebViewConfiguration,
                 action: &WKNavigationAction,
                 _features: &WKWindowFeatures,
             ) -> *mut WKWebView {
-                // SAFETY: plain property reads and a load on the main thread (delegate calls arrive there).
+                // SAFETY: plain property reads and AppKit/WebKit calls on the main thread (delegate calls arrive there).
                 unsafe {
                     let request = action.request();
-                    let Some(url) = request.URL() else { return std::ptr::null_mut() };
+                    let url = request.URL();
                     let here = web.URL().and_then(|u| u.host()).map(|h| h.to_string());
-                    let there = url.host().map(|h| h.to_string());
+                    let there = url.as_ref().and_then(|u| u.host()).map(|h| h.to_string());
                     if action.navigationType() == WKNavigationType::LinkActivated && there.is_some() && there != here {
-                        NSWorkspace::sharedWorkspace().openURL(&url);
-                    } else {
-                        web.loadRequest(&request);
+                        if let Some(url) = url {
+                            NSWorkspace::sharedWorkspace().openURL(&url);
+                        }
+                        return std::ptr::null_mut();
                     }
+                    let Some(mtm) = MainThreadMarker::new() else { return std::ptr::null_mut() };
+                    // WebKit loads the request itself into the view made with its configuration.
+                    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(520.0, 680.0));
+                    let popup = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, config);
+                    popup.setUIDelegate(Some(ProtocolObject::from_ref(self)));
+                    let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable | NSWindowStyleMask::Miniaturizable;
+                    let window = NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(mtm), frame, style, NSBackingStoreType::Buffered, false);
+                    window.setReleasedWhenClosed(false);
+                    window.setTitle(&NSString::from_str(there.as_deref().unwrap_or("Sign in")));
+                    window.setContentView(Some(&popup));
+                    window.center();
+                    window.makeKeyAndOrderFront(None);
+                    let ptr = Retained::as_ptr(&popup) as *mut WKWebView;
+                    POPUPS.with(|p| {
+                        let mut p = p.borrow_mut();
+                        p.retain(|(w, _)| w.isVisible());
+                        p.push((window, popup));
+                    });
+                    ptr
                 }
-                std::ptr::null_mut()
+            }
+
+            /// A popup's page closed itself (window.close(), as a sign-in does when it's done).
+            #[unsafe(method(webViewDidClose:))]
+            fn web_view_did_close(&self, web: &WKWebView) {
+                POPUPS.with(|p| {
+                    p.borrow_mut().retain(|(w, v)| {
+                        if std::ptr::eq(&**v, web) {
+                            w.close();
+                            false
+                        } else {
+                            true
+                        }
+                    })
+                });
             }
         }
     );
@@ -248,6 +289,8 @@ mod native {
                 let config = WKWebViewConfiguration::new(mtm);
                 config.setWebsiteDataStore(&WKWebsiteDataStore::defaultDataStore(mtm));
                 config.setApplicationNameForUserAgent(Some(&NSString::from_str(USER_AGENT_APP)));
+                // Sign-ins open their popup from script (after checking a popup can open at all).
+                config.preferences().setJavaScriptCanOpenWindowsAutomatically(true);
                 let zero = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
                 let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), zero, &config);
                 let ui = UiDelegate::new(mtm);
