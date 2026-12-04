@@ -547,6 +547,8 @@ pub struct AppWindow {
     peek_gen: u64,
     /// Whether the pointer is on the node, on its open panel (the two hovers arrive in either order).
     peek_over: (bool, bool),
+    /// A panel just shut, still drawn while its mod plays it out (`herdr.peek` is already null).
+    peek_leaving: Option<String>,
     written_layout: String,
     /// The shown layout as its file has it; `chrome` is this plus the clicks
     /// (layout_sync.rs).
@@ -674,6 +676,7 @@ impl AppWindow {
             peeked: None,
             peek_gen: 0,
             peek_over: (false, false),
+            peek_leaving: None,
             written_layout: String::new(),
             file_chrome: default_layout("main"),
             written_state: String::new(),
@@ -4589,7 +4592,8 @@ impl AppWindow {
                 this.peek_hover(&hover, cx);
             }))
             .child(self.render_node(n, focused, frame, cx));
-        if self.peeked.as_deref() != Some(id.as_str()) {
+        let leaving = self.peek_leaving.as_deref() == Some(id.as_str());
+        if self.peeked.as_deref() != Some(id.as_str()) && !leaving {
             return slot.into_any_element();
         }
         let over = id.clone();
@@ -4601,7 +4605,7 @@ impl AppWindow {
             .id(SharedString::from(format!("peek-open-{id}")))
             .absolute()
             .flex()
-            .occlude()
+            .when(!leaving, |d| d.occlude())
             .when(row, |d| d.top_0().bottom_0().w(size))
             .when(!row, |d| d.left_0().right_0().h(size))
             .when(row && !last, |d| d.left(away))
@@ -4653,6 +4657,23 @@ impl AppWindow {
         }
         if to.is_none() {
             self.peek_over.1 = false; // the panel goes without a leave
+            // Still drawn a moment, so its mod can slide it away.
+            if let Some(gone) = self.peeked.clone() {
+                self.peek_leaving = Some(gone.clone());
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_millis(240)).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if this.peek_leaving.as_deref() == Some(gone.as_str()) {
+                            this.peek_leaving = None;
+                            this.peek_over.1 = false; // a pointer on it as it went leaves no leave
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
+        } else {
+            self.peek_leaving = None;
         }
         crate::mods::set_shared("herdr.peek".to_owned(), to.clone().map(Value::String).unwrap_or(Value::Null));
         self.peeked = to;
