@@ -125,6 +125,12 @@ pub fn run(host: &Shared, name: &str, args: &Value) -> Result<(), String> {
         "web.back" => page.back(),
         "web.forward" => page.forward(),
         "web.reload" => page.reload(),
+        "web.eval" => {
+            let id = args.get("id").and_then(Value::as_str).ok_or("web.eval needs id")?;
+            let js = args.get("js").and_then(Value::as_str).ok_or("web.eval needs js")?;
+            let seq = args.get("seq").cloned().unwrap_or(Value::Null);
+            page.eval(js, eval_key(id), seq);
+        }
         "web.navigate" => {
             let url = args.get("url").and_then(Value::as_str).filter(|u| !u.trim().is_empty()).ok_or("web.navigate needs url")?;
             page.load(url);
@@ -136,6 +142,11 @@ pub fn run(host: &Shared, name: &str, args: &Value) -> Result<(), String> {
 
 fn key(id: &str) -> String {
     format!("herdr.web.{id}")
+}
+
+/// Where `web.eval`'s result goes.
+pub(crate) fn eval_key(id: &str) -> String {
+    format!("herdr.web.{id}.eval")
 }
 
 /// x, y (from the top left), width, height.
@@ -167,6 +178,9 @@ mod native {
     use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
     use objc2_app_kit::{NSBackingStoreType, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask, NSWorkspace};
     use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSError;
     use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures};
     use serde_json::{Value, json};
 
@@ -391,6 +405,24 @@ mod native {
             unsafe { self.web.reload() };
         }
 
+        /// Runs `js` in the page; its result (a string) is shared as `key` with `seq`.
+        pub fn eval(&self, js: &str, key: String, seq: Value) {
+            let done = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+                // SAFETY: WebKit passes a live object or null to the completion handler, on the main thread.
+                let out = unsafe {
+                    if let Some(e) = error.as_ref() {
+                        json!({ "seq": seq, "ok": false, "error": e.localizedDescription().to_string() })
+                    } else {
+                        let text = value.as_ref().and_then(|v| v.downcast_ref::<NSString>()).map(|s| s.to_string()).unwrap_or_default();
+                        json!({ "seq": seq, "ok": true, "value": text })
+                    }
+                };
+                crate::mods::set_shared(key.clone(), out);
+            });
+            // SAFETY: main thread, live view.
+            unsafe { self.web.evaluateJavaScript_completionHandler(&NSString::from_str(js), Some(&done)) };
+        }
+
         pub fn state(&self) -> Value {
             // SAFETY: main thread property reads.
             unsafe {
@@ -438,6 +470,7 @@ mod native {
         pub fn back(&self) {}
         pub fn forward(&self) {}
         pub fn reload(&self) {}
+        pub fn eval(&self, _: &str, _: String, _: Value) {}
         pub fn state(&self) -> Value {
             json!({ "url": self.wanted })
         }
@@ -452,6 +485,11 @@ mod tests {
     fn a_page_shows_only_where_its_block_is_unclipped() {
         assert_eq!(intersect([0.0, 0.0, 100.0, 50.0], [50.0, 10.0, 100.0, 100.0]), Some([50.0, 10.0, 50.0, 40.0]));
         assert_eq!(intersect([0.0, 0.0, 100.0, 50.0], [100.0, 0.0, 10.0, 10.0]), None);
+    }
+
+    #[test]
+    fn eval_results_share_under_the_block() {
+        assert_eq!(eval_key("dock-web-1"), "herdr.web.dock-web-1.eval");
     }
 
     #[test]

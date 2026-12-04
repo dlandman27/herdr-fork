@@ -3680,7 +3680,7 @@ impl AppWindow {
                 self.set_peek(None, cx);
                 return;
             }
-            "web.back" | "web.forward" | "web.reload" | "web.navigate" => {
+            "web.back" | "web.forward" | "web.reload" | "web.navigate" | "web.eval" => {
                 if let Err(e) = crate::web::run(&self.web, name, a) {
                     self.fail(e);
                 }

@@ -89,6 +89,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("web.forward", &[opt("id")], "Go forward in a web block (default: the shown one)."),
     cmd("web.reload", &[opt("id")], "Reload a web block (default: the shown one)."),
     cmd("web.navigate", &[opt("id"), req("url")], "Open a url in a web block (default: the shown one); its layout keeps its own url."),
+    cmd("web.eval", &[req("id"), req("js"), opt("seq")], "Run a script in a web block's page; its string result is shared as herdr.web.<id>.eval {seq, ok, value|error}."),
     cmd("mod.open", &[req("name")], "Toggle a mod as the overlay its mod.json describes; calling again closes it."),
     cmd("overlay.close", &[opt("id")], "Close an overlay (default: the top dialog or popup)."),
     // The app.

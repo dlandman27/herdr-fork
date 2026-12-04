@@ -59,8 +59,9 @@ gpui_linux = { package = "gpui-pre-linux", version = "=0.3.8", features = ["rend
 gpui_macos = { package = "gpui-pre-macos", version = "=0.3.8", features = ["render-to-image"] }
 libc = "0.2"
 objc2 = "0.6"
+block2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSDockTile", "NSResponder", "NSView", "NSWorkspace", "NSGraphics", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString", "NSURL", "NSURLRequest", "NSGeometry", "NSObject"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString", "NSURL", "NSURLRequest", "NSGeometry", "NSObject", "NSError"] }
 # Web blocks (`{ "web": url }`): a WKWebView over the block.
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "block2", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKNavigation", "WKNavigationAction", "WKUIDelegate", "WKWindowFeatures", "WKFrameInfo", "WKPreferences"] }
 raw-window-handle = "0.6"

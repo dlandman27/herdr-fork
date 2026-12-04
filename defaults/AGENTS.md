@@ -669,8 +669,11 @@ The main ones:
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
+  `layout.peek_close` (shut a node's open peek panel, the one that opened on hover).
 - Web blocks: `web.back {id?}`, `web.forward {id?}`, `web.reload {id?}`,
   `web.navigate {id?, url}` (id: the block; default the shown page; the layout keeps its own url).
+  `web.eval {id, js, seq?}` runs a script in that block's page; its string result is shared as
+  `herdr.web.<id>.eval` `{seq, ok, value | error}`.
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
   (sections: `look`, `machines`, `alerts`, `updates`, `privacy`; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;
