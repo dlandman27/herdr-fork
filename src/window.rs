@@ -3630,6 +3630,12 @@ impl AppWindow {
                     n.size = Some(Span::Weight { weight: w as f32 });
                 }
             }
+            // A node's shadow, in place (nothing is rebuilt and it takes no room): "sm" … "2xl", or null for none.
+            "layout.style" => {
+                let id = Self::arg(a, "id").unwrap_or_default();
+                let Some(n) = self.find_node_mut(id) else { return self.fail(format!("no node {id:?}")) };
+                n.shadow = a.get("shadow").and_then(Value::as_str).map(str::to_owned);
+            }
             "layout.reset" => {
                 let name = Self::owned(a, "name").unwrap_or_else(|| self.layout_name.clone());
                 let Some((_, text)) = LAYOUTS.iter().find(|(n, _)| *n == name) else {
@@ -5545,6 +5551,8 @@ fn shadow(el: Div, s: Option<&str>) -> Div {
         Some("sm") => el.shadow_sm(),
         Some("md") => el.shadow_md(),
         Some("lg") => el.shadow_lg(),
+        Some("xl") => el.shadow_xl(),
+        Some("2xl") => el.shadow_2xl(),
         _ => el,
     }
 }
