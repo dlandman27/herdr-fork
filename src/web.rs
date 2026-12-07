@@ -112,6 +112,13 @@ pub fn poll(host: &Shared) {
 /// block (default: the only page, else the first shown one).
 pub fn run(host: &Shared, name: &str, args: &Value) -> Result<(), String> {
     let h = host.borrow();
+    // `web.blur`: whichever page has the keyboard gives it back to Herdr.
+    if name == "web.blur" {
+        for p in h.pages.values() {
+            p.release_keyboard();
+        }
+        return Ok(());
+    }
     let page = match args.get("id").and_then(Value::as_str) {
         Some(id) => h.pages.get(id).ok_or_else(|| format!("no web block {id:?} is open"))?,
         None => {
@@ -125,6 +132,7 @@ pub fn run(host: &Shared, name: &str, args: &Value) -> Result<(), String> {
         "web.back" => page.back(),
         "web.forward" => page.forward(),
         "web.reload" => page.reload(),
+        "web.focus" => page.focus(),
         "web.eval" => {
             let id = args.get("id").and_then(Value::as_str).ok_or("web.eval needs id")?;
             let js = args.get("js").and_then(Value::as_str).ok_or("web.eval needs js")?;
@@ -372,6 +380,13 @@ mod native {
             }
         }
 
+        /// The page takes the keyboard.
+        pub fn focus(&self) {
+            if let Some(w) = self.clip.window() {
+                w.makeFirstResponder(Some(&self.web));
+            }
+        }
+
         pub fn hide(&mut self) {
             if !self.hidden {
                 self.release_keyboard();
@@ -461,6 +476,7 @@ mod native {
         }
         pub fn load(&self, _: &str) {}
         pub fn release_keyboard(&self) {}
+        pub fn focus(&self) {}
         pub fn place(&mut self, _: &View, _: Rect, _: Rect) {}
         pub fn hide(&mut self) {}
         pub fn shown(&self) -> bool {

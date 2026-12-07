@@ -673,7 +673,8 @@ The main ones:
 - Web blocks: `web.back {id?}`, `web.forward {id?}`, `web.reload {id?}`,
   `web.navigate {id?, url}` (id: the block; default the shown page; the layout keeps its own url).
   `web.eval {id, js, seq?}` runs a script in that block's page; its string result is shared as
-  `herdr.web.<id>.eval` `{seq, ok, value | error}`.
+  `herdr.web.<id>.eval` `{seq, ok, value | error}`. `web.focus {id}` gives that page the keyboard;
+  `web.blur` takes it back from whichever page has it.
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
   (sections: `look`, `machines`, `alerts`, `updates`, `privacy`; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;
