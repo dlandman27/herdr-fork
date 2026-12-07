@@ -3473,6 +3473,9 @@ impl AppWindow {
                 return;
             }
             "terminal.copy" | "terminal.paste" | "terminal.paste_image" => {
+                if crate::web::edit(name) {
+                    return;
+                }
                 if let Some(t) = self.focused_terminal(window, cx) {
                     t.view.update(cx, |v, cx| match name {
                         "terminal.paste" => v.paste(cx),

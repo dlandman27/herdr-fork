@@ -46,6 +46,10 @@ fn command(title: &str, command: &str) -> MenuItem {
 /// Menu items keep the terminal command's shortcut, but editing belongs to
 /// a focused control that handles editing. Other focus keeps the terminal fallback.
 pub fn dispatch_edit(action: &ShellAction, terminal_focused: bool, window: &mut Window, cx: &mut App) -> bool {
+    // A web page with the keyboard copies and pastes itself.
+    if crate::web::edit(action.id()) {
+        return true;
+    }
     if terminal_focused {
         return false;
     }

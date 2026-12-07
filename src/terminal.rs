@@ -2452,6 +2452,10 @@ impl Render for TerminalView {
             // Below 1, the layout's background shows through (cells a program colors stay solid).
             .bg(hsla(vt::theme().bg).opacity(crate::settings::get().terminal_opacity))
             .on_action(cx.listener(|this, a: &gpui_shell::action::ShellAction, window, cx| {
+                // A web page with the keyboard copies and pastes itself.
+                if crate::web::edit(a.id()) {
+                    return;
+                }
                 if this.find_field_focused(window, cx) {
                     let action: Option<Box<dyn gpui::Action>> = match a.id() {
                         "terminal.copy" => Some(Box::new(gpui_base::input::Copy)),

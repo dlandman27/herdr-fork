@@ -152,6 +152,11 @@ fn key(id: &str) -> String {
     format!("herdr.web.{id}")
 }
 
+/// A copy or paste (by command name) goes to the web page that has the keyboard, if one does.
+pub fn edit(command: &str) -> bool {
+    native::edit(command)
+}
+
 /// Where `web.eval`'s result goes.
 pub(crate) fn eval_key(id: &str) -> String {
     format!("herdr.web.{id}.eval")
@@ -191,6 +196,34 @@ mod native {
     use objc2_foundation::NSError;
     use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures};
     use serde_json::{Value, json};
+
+    /// Copy, paste, cut or select all, when the keyboard is in a web page: it goes to the page (Herdr's
+    /// own copy and paste, ⌘C and ⌘V, would otherwise take it for a terminal). False when it isn't.
+    pub fn edit(command: &str) -> bool {
+        let action = match command {
+            "terminal.copy" => sel!(copy:),
+            "terminal.paste" => sel!(paste:),
+            "edit.cut" => sel!(cut:),
+            "terminal.select_all" => sel!(selectAll:),
+            _ => return false,
+        };
+        let Some(mtm) = MainThreadMarker::new() else { return false };
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let Some(w) = app.keyWindow() else { return false };
+        let Some(r) = w.firstResponder() else { return false };
+        let Some(mut view) = r.downcast_ref::<NSView>().map(|v| v.retain()) else { return false };
+        loop {
+            if view.isKindOfClass(<WKWebView as objc2::ClassType>::class()) {
+                // SAFETY: the main thread; the action goes up the responder chain from the page's own view.
+                return unsafe { app.sendAction_to_from(action, None, None) };
+            }
+            // SAFETY: the main thread; a view's superview is a live view or none.
+            match unsafe { view.superview() } {
+                Some(up) => view = up,
+                None => return false,
+            }
+        }
+    }
 
     /// Safari's suffix: some sites turn away a user agent that doesn't look like a browser.
     const USER_AGENT_APP: &str = "Version/18.0 Safari/605.1.15";
@@ -459,6 +492,10 @@ mod native {
 mod native {
     use super::Rect;
     use serde_json::{Value, json};
+
+    pub fn edit(_: &str) -> bool {
+        false
+    }
 
     pub struct View;
 
