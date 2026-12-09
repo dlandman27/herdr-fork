@@ -4904,10 +4904,10 @@ impl AppWindow {
         let Some(n) = self.find_node_mut(&id) else { return };
         let (Some(snap), Some(Span::Px { px: from })) = (n.snap.clone(), n.size) else { return };
         let (to, close) = if d.moved { snap.place(from) } else {
-            // A click steps down: open (at or past the largest stop) goes to the smallest stop, and from
-            // there it closes (when it can: close_below). Showing it again brings it back open.
+            // A click switches between open (the largest stop) and the smallest stop; it never closes:
+            // hiding takes a deliberate drag past close_below.
             let (small, big) = (snap.stops.iter().copied().reduce(f32::min).unwrap_or(from), snap.largest().unwrap_or(from));
-            if from >= big - 0.5 { (small, false) } else if snap.close_below.is_some() { (small, true) } else { (big, false) }
+            if from >= big - 0.5 { (small, false) } else { (big, false) }
         };
         let to = if close { n.min.unwrap_or(24.0) } else { to };
         if (to - from).abs() < 0.5 && !close { return; }
