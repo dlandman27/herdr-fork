@@ -455,6 +455,9 @@ struct Overlay {
     fit: bool,
     /// A click beside it doesn't close it (the first-run welcome).
     modal: bool,
+    /// A popup that animates out: a click beside it shares "herdr.closing" = its id, then closes it this many
+    /// ms later (the mod shrinks it meanwhile).
+    linger: Option<u64>,
     /// `frame: "none"`: no border, corners, shadow or background; the mod draws its own.
     bare: bool,
     /// A window: where its top left is (None: centered) and its name (`key`).
@@ -3626,9 +3629,16 @@ impl AppWindow {
             }
             "layout.resize" => {
                 let id = Self::arg(a, "id").unwrap_or_default();
+                let animate = a.get("animate").and_then(Value::as_bool).unwrap_or(false);
                 let Some(n) = self.find_node_mut(id) else { return self.fail(format!("no node {id:?}")) };
                 if let Some(px) = a.get("px").and_then(Value::as_f64) {
-                    n.size = Some(Span::Px { px: px as f32 });
+                    // animate: ease there (as a snap does) instead of jumping.
+                    let from = match n.size { Some(Span::Px { px }) if animate => Some(px), _ => None };
+                    if let Some(from) = from {
+                        self.snap_anim = Some(SnapAnim { id: id.to_owned(), from, to: px as f32, start: std::time::Instant::now(), close: false, restore: None });
+                    } else {
+                        n.size = Some(Span::Px { px: px as f32 });
+                    }
                 } else if let Some(w) = a.get("weight").and_then(Value::as_f64) {
                     n.size = Some(Span::Weight { weight: w as f32 });
                 }
@@ -3998,6 +4008,7 @@ impl AppWindow {
             top,
             fit,
             modal: spec.get("modal").and_then(Value::as_bool).unwrap_or(false),
+            linger: spec.get("linger").and_then(Value::as_u64).filter(|ms| *ms > 0).map(|ms| ms.min(2000)),
             bare: spec.get("frame").and_then(Value::as_str) == Some("none"),
             place,
             key: key.clone(),
@@ -4046,6 +4057,21 @@ impl AppWindow {
     }
 
     /// Closes an overlay; a kept window stays closed on the next start too.
+    /// A click beside a popup: a lingering one says it's closing (its mod animates it out) and closes
+    /// after its linger; any other closes now.
+    fn close_overlay_soft(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ms) = self.overlays.iter().find(|o| o.id == id).and_then(|o| o.linger) else {
+            return self.close_overlay(id, window, cx);
+        };
+        if crate::mods::shared("herdr.closing").as_ref().and_then(Value::as_str) == Some(id) { return; }
+        crate::mods::set_shared("herdr.closing".to_owned(), Value::String(id.to_owned()));
+        let id = id.to_owned();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(ms)).await;
+            let _ = this.update_in(cx, |this, window, cx| { this.close_overlay(&id, window, cx); });
+        }));
+    }
+
     fn close_overlay(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if id == "core-update-error" {
             self.core_update_error_dismissed = crate::update::core().error;
@@ -5078,10 +5104,10 @@ impl AppWindow {
                         div()
                             .absolute()
                             .inset_0()
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, w, cx| this.close_overlay(&id, w, cx)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, w, cx| this.close_overlay_soft(&id, w, cx)))
                             .on_mouse_down(MouseButton::Right, cx.listener({
                                 let id = o.id.clone();
-                                move |this, _, w, cx| this.close_overlay(&id, w, cx)
+                                move |this, _, w, cx| this.close_overlay_soft(&id, w, cx)
                             }))
                             .child(position_popup(at, body))
                             .into_any_element(),

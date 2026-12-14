@@ -82,7 +82,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("layout.peek_close", &[], "Shut a node opened by hovering it (`peek_open`)."),
     cmd("layout.show", &[req("id")], "Show a layout node."),
     cmd("layout.hide", &[req("id")], "Hide a layout node."),
-    cmd("layout.resize", &[req("id"), opt("px"), opt("weight")], "Size a layout node."),
+    cmd("layout.resize", &[req("id"), opt("px"), opt("weight"), opt("animate")], "Size a layout node (animate: ease to the new px)."),
     cmd("layout.style", &[req("id"), opt("shadow")], "Set a layout node's shadow in place (sm, md, lg, xl, 2xl; omitted: none)."),
     cmd("layout.select", &[req("stack"), req("child")], "Show one child of a stack."),
     cmd("layout.reset", &[opt("name")], "Reset a shipped layout and its clicks (the old file is kept aside)."),
