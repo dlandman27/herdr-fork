@@ -4969,7 +4969,20 @@ impl AppWindow {
         if let Some(max) = a.max {
             new_a = new_a.min(max);
         }
-        let new_a = new_a.min(total - 24.0);
+        let mut new_a = new_a.min(total - 24.0);
+        // Magnets: near one (a fraction of the whole row or column), the snapping node's size sticks to it.
+        let whole = self.bounds.borrow().get(&container).map(|bc| match axis {
+            Axis::Row => f32::from(bc.size.width),
+            Axis::Column => f32::from(bc.size.height),
+        } / zoom);
+        if let Some(whole) = whole {
+            if let Some(s) = a.snap.as_ref().filter(|s| !s.magnets.is_empty()) {
+                new_a = s.magnet(new_a, whole).clamp(24.0, total - 24.0);
+            } else if let Some(s) = b.snap.as_ref().filter(|s| !s.magnets.is_empty()) {
+                new_a = total - s.magnet(total - new_a, whole).clamp(24.0, total - 24.0);
+            }
+        }
+        let new_a = new_a;
         // A node with snap stops is dragged freely; letting go eases it to a stop (close_snapped).
         let snapping = if a.snap.is_some() { Some(a.id.clone()) } else if b.snap.is_some() { Some(b.id.clone()) } else { None };
         if let Some(d) = self.drag.as_mut() { d.close = snapping.clone(); }

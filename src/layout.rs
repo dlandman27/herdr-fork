@@ -112,6 +112,12 @@ pub struct Snap {
     pub stops: Vec<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub close_below: Option<f32>,
+    /// Soft stops, as fractions of the row or column the node is in (0.5: half the window): dragged within
+    /// `pull` px of one, the size sticks to it, as if pulled; drag on past it and it lets go.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub magnets: Vec<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<f32>,
 }
 
 impl Snap {
@@ -124,6 +130,13 @@ impl Snap {
         if v >= last { return (v, false); }
         let near = stops.iter().copied().min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(first);
         (near, false)
+    }
+
+    /// A dragged size `v` in a row or column `whole` px long, pulled onto a magnet it's near.
+    pub fn magnet(&self, v: f32, whole: f32) -> f32 {
+        let pull = self.pull.unwrap_or(40.0);
+        self.magnets.iter().map(|m| m * whole).filter(|t| (t - v).abs() < pull)
+            .min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(v)
     }
 
     pub fn largest(&self) -> Option<f32> {
@@ -880,7 +893,7 @@ mod tests {
 
     #[test]
     fn snap_jumps_between_stops_and_closes_below() {
-        let s = Snap { stops: vec![268.0, 76.0], close_below: Some(50.0) };
+        let s = Snap { stops: vec![268.0, 76.0], close_below: Some(50.0), magnets: vec![], pull: None };
         assert_eq!(s.place(40.0), (76.0, true));
         assert_eq!(s.place(60.0), (76.0, false));
         assert_eq!(s.place(150.0), (76.0, false));
