@@ -46,7 +46,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui::{
+use gpui::{px, prelude::FluentBuilder as _, 
     AppContext as _, Bounds, Context, IntoElement, MouseButton, ParentElement, Pixels, Render,
     SharedString, StatefulInteractiveElement, Styled as _, Window,
 };
@@ -70,21 +70,57 @@ impl Render for TooltipLabel {
         let tokens = Theme::global(cx).tokens;
         let (colors, radius, spacing) = (tokens.colors, tokens.radius, tokens.spacing);
 
+        // HERDR: a Linear-style label: dark, small, a soft shadow; a trailing shortcut ("Search · ⌘K",
+        // "Close tab (ctrl-W)") drawn apart as a muted key.
+        let _ = (colors, radius);
+        let text = self.text.to_string();
+        let (label, key) = split_shortcut(&text);
         Tooltip::new("shell-tooltip")
-            // The positioner puts the box against the trigger; this is the gap
-            // between the two, and it belongs to the content because the
-            // positioner has no spacing of its own.
             .m(spacing.xs)
-            .px(spacing.sm)
-            .py(spacing.xxs)
-            .bg(colors.surface)
-            .text_color(colors.surface_foreground)
+            .px(px(8.))
+            .py(px(5.))
+            .bg(gpui::rgb(0x1c1d1f))
+            .text_color(gpui::rgb(0xf7f8f8))
             .border_1()
-            .border_color(colors.border)
-            .rounded(radius.md)
-            .text_sm()
-            .child(self.text.clone())
+            .border_color(gpui::rgba(0xffffff14))
+            .rounded(px(6.))
+            .shadow_lg()
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .max_w(px(320.))
+            .child(
+                gpui::div().flex().items_center().gap(px(8.))
+                    .child(label)
+                    .when_some(key, |el, k| {
+                        el.child(gpui::div().px(px(5.)).rounded(px(4.)).bg(gpui::rgba(0xffffff14)).text_color(gpui::rgb(0x8a8f98)).child(k))
+                    }),
+            )
     }
+}
+
+/// A trailing shortcut in a tooltip's text, split off to be drawn as a key: "Search · ⌘K" or
+/// "Close tab (ctrl-W)" → ("Search", "⌘K") / ("Close tab", "ctrl-W"). Plain text → (text, None).
+fn split_shortcut(text: &str) -> (String, Option<String>) {
+    let looks_like_key = |k: &str| {
+        let k = k.trim();
+        !k.is_empty() && k.len() <= 14
+            && (k.contains('⌘') || k.contains('⌃') || k.contains('⌥') || k.contains('⇧') || k.starts_with("ctrl") || k.starts_with("cmd") || k.starts_with("alt"))
+    };
+    if let Some(open) = text.rfind(" (") {
+        if text.ends_with(')') {
+            let inner = &text[open + 2..text.len() - 1];
+            if looks_like_key(inner) {
+                return (text[..open].to_string(), Some(inner.trim().to_string()));
+            }
+        }
+    }
+    if let Some(dot) = text.rfind(" · ") {
+        let tail = &text[dot + " · ".len()..];
+        if looks_like_key(tail) {
+            return (text[..dot].to_string(), Some(tail.trim().to_string()));
+        }
+    }
+    (text.to_string(), None)
 }
 
 /// Wires the hover trigger, when the script asked for one.
