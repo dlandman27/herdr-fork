@@ -5,7 +5,9 @@
 //! target lit, and on letting go the ghost gliding into the target's place.
 use super::*;
 
-const SETTLE: Duration = Duration::from_millis(220);
+/// The halves sliding into their new places, then the cards fading off the swapped contents.
+const SETTLE: Duration = Duration::from_millis(280);
+const FADE: Duration = Duration::from_millis(140);
 
 pub(super) struct NodeDrag {
     id: String,
@@ -19,8 +21,10 @@ pub(super) struct NodeDrag {
 
 /// Letting go: the ghost glides from where it was to where it lands.
 pub(super) struct NodeSettle {
-    from: Bounds<Pixels>,
-    to: Bounds<Pixels>,
+    /// Each card's slide: the dropped one into the target's place, the target's into the one it left.
+    moves: Vec<(Bounds<Pixels>, Bounds<Pixels>)>,
+    /// The nodes' own card colour: the sliding cards look like the halves.
+    bg: Hsla,
     start: Instant,
 }
 
@@ -87,7 +91,15 @@ impl AppWindow {
             let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|t| t.as_millis() as u64).unwrap_or(0);
             mods::set_shared("herdr.swap".into(), json!({ "group": d.group, "from": d.id, "to": target, "at": at }));
         }
-        self.node_settle = Some(NodeSettle { from: ghost, to: to.unwrap_or(d.from), start: Instant::now() });
+        let bg = match self.chrome.find(&d.id).and_then(|n| n.background.as_ref()) {
+            Some(Paint::Color(name)) => c(name),
+            _ => c("background"),
+        };
+        let moves = match to {
+            Some(to) => vec![(to, d.from), (ghost, to)], // (the dropped one drawn last: on top)
+            None => vec![(ghost, d.from)],
+        };
+        self.node_settle = Some(NodeSettle { moves, bg, start: Instant::now() });
         cx.notify();
         true
     }
@@ -95,7 +107,7 @@ impl AppWindow {
     pub(super) fn node_drag_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let accent = c("accent");
         let ghost_at = |b: Bounds<Pixels>| div().absolute().left(b.origin.x).top(b.origin.y).w(b.size.width).h(b.size.height)
-            .rounded(settings::z(18.)).bg(accent.opacity(0.10)).border_2().border_color(accent.opacity(0.7)).shadow_lg();
+            .rounded(settings::z(18.)).bg(accent.opacity(0.12)).border_2().border_color(accent.opacity(0.7)).shadow_2xl();
         let mut kids: Vec<AnyElement> = Vec::new();
         if let Some(d) = self.node_drag.as_ref().filter(|d| d.moving) {
             if let Some(t) = d.target.as_ref().and_then(|t| self.bounds.borrow().get(t).copied()) {
@@ -105,12 +117,25 @@ impl AppWindow {
             kids.push(ghost_at(Bounds { origin: d.from.origin + (d.at - d.down), size: d.from.size }).into_any_element());
         }
         if let Some(s) = &self.node_settle {
-            let t = (s.start.elapsed().as_secs_f32() / SETTLE.as_secs_f32()).min(1.);
-            if t >= 1. {
+            let el = s.start.elapsed().as_secs_f32();
+            let (slide, fade) = (SETTLE.as_secs_f32(), FADE.as_secs_f32());
+            if el >= slide + fade {
                 self.node_settle = None;
             } else {
-                let e = 1. - (1. - t).powi(3); // ease out
-                kids.push(ghost_at(lerp(s.from, s.to, e)).opacity(1. - 0.6 * e).into_any_element());
+                // Ease in-out while they slide; then the cards fade off what's now in each place.
+                let t = (el / slide).min(1.);
+                let e = if t < 0.5 { 4. * t * t * t } else { 1. - (-2. * t + 2.).powi(3) / 2. };
+                let alpha = if el <= slide { 1. } else { 1. - (el - slide) / fade };
+                let head = px(settings::z(34.).into());
+                for (from, to) in &s.moves {
+                    let b = lerp(*from, *to, e);
+                    kids.push(div().absolute().left(b.origin.x).top(b.origin.y).w(b.size.width).h(b.size.height)
+                        .rounded(settings::z(18.)).bg(s.bg).border_1().border_color(c("border")).shadow_lg().overflow_hidden()
+                        .opacity(alpha)
+                        // (A header strip, so it reads as the half it is.)
+                        .child(div().w_full().h(head).bg(c("foreground").opacity(0.04)).border_b_1().border_color(c("border")))
+                        .into_any_element());
+                }
                 window.request_animation_frame();
             }
         }
