@@ -246,6 +246,15 @@ pub fn parse(text: &str) -> Result<Vec<KeyBinding>, String> {
                 Ok(b) => out.push(b),
                 Err(e) => problems.push(format!("{section}.{keys}: {e}")),
             }
+            // A mod's bare character key ("[" toggles a panel) still types that character in a text box:
+            // switched off inside an Input (deeper than the mod, so it wins), the keystroke falls through to
+            // the box. Only single printable characters: an Input's own keys (arrows, enter) stay its own.
+            if section.starts_with("mod:") && keys.chars().count() == 1 && !keys.chars().all(char::is_whitespace) {
+                let off = KeyBindingContextPredicate::parse("Input").ok().map(Rc::new);
+                if let Ok(b) = KeyBinding::load(keys, Box::new(NoAction), off, false, None, &gpui::DummyKeyboardMapper) {
+                    out.push(b);
+                }
+            }
         }
     }
     if problems.is_empty() { Ok(out) } else { Err(problems.join("; ")) }
