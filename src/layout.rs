@@ -466,6 +466,12 @@ pub struct Node {
     pub divider: Option<Line>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub movable: Option<bool>,
+    /// Drag this node (by its top `grip` px) onto another node of the same group: the mod that
+    /// built the layout is told (shared `herdr.swap`) and swaps them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grip: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -528,6 +534,8 @@ impl Node {
             gap: None,
             divider: None,
             movable: None,
+            swap: None,
+            grip: None,
             closable: None,
             resizable: None,
             floating: Vec::new(),

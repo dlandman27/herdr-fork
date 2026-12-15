@@ -8,6 +8,7 @@ use crate::hc::Core;
 mod floats;
 mod movable;
 mod pane_drag;
+mod node_drag;
 mod pane_size;
 mod titlebar;
 
@@ -518,6 +519,9 @@ pub struct AppWindow {
     swapped: HashMap<String, String>,
     float_drag: Option<floats::FloatDrag>,
     pane_drag: Option<pane_drag::PaneDrag>,
+    /// A layout node being dragged onto another of its `swap` group, then gliding into place.
+    node_drag: Option<node_drag::NodeDrag>,
+    node_settle: Option<node_drag::NodeSettle>,
     pane_grip_hover: Option<String>,
     /// Each pane's top row the grip sits centered in: its top header, else a strip.
     pane_grip_rows: RefCell<HashMap<String, f32>>,
@@ -658,6 +662,8 @@ impl AppWindow {
             swapped: HashMap::new(),
             float_drag: None,
             pane_drag: None,
+            node_drag: None,
+            node_settle: None,
             pane_grip_hover: None,
             pane_grip_rows: RefCell::default(),
             win_drag: None,
@@ -5645,6 +5651,7 @@ impl Render for AppWindow {
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);
+        let node_drag = self.node_drag_layer(window, cx);
         div()
             .id("herdr")
             .track_focus(&self.focus)
@@ -5738,6 +5745,7 @@ impl Render for AppWindow {
             .children(tracker)
             .children(win_tracker)
             .child(pane_drag)
+            .child(node_drag)
             .children(drag_ghost(self.pointer))
             .child(self.web_sync())
             .child(crate::bench::frame_end())
